@@ -24,6 +24,12 @@ Welcome to PyCellID's documentation!
 
    modules/modules
 
+.. toctree::
+   :maxdepth: 2
+   :caption: Design:
+
+   design/segment
+
 
 
 Indices and tables

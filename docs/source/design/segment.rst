@@ -1,0 +1,277 @@
+Design: running a segmentation from Python (``segment``)
+========================================================
+
+:Status: Proposal, to be implemented in pyCellID 0.3.0
+:Scope: Phase 2 of the project: from a folder of microscope images to a
+        ``CellData`` table, without leaving Python.
+
+Today pyCellID starts where Cell-ID ends: it reads the ``out_all`` tables of
+an experiment that was already segmented (``CellData.from_csv``). This
+document designs the step before: running the segmentation. The behaviour of
+Cell-ID that it relies on (bugs ``B``, characterized behaviour ``C``,
+parameters ``P``) is documented in the `behaviour catalogue of cellid
+<https://cellid.readthedocs.io/en/latest/developer/behavior.html>`_.
+
+
+Users and their starting point
+------------------------------
+
+A biologist or a student with **a folder of images as the microscope wrote
+them** (for example ``BF_Position01_time01.tif``, ``YFP_Position01_time01.tif``)
+who wants single-cell measurements. They should not need to know about image
+lists, ``parameters.txt`` or exit codes.
+
+
+Three levels of use
+-------------------
+
+**1. One call.**
+
+.. code-block:: python
+
+    import pycellid
+
+    data = pycellid.segment("experiment/", engine="cellid",
+                            channels=["YFP", "CFP"], parameters="yeast-bf-40x")
+    data.get_dataframe()
+
+**2. Review before running.** This is the central level: it is where the
+pitfalls found by the tests of cellid are caught.
+
+.. code-block:: python
+
+    exp = pycellid.Experiment.from_folder("experiment/", engine="cellid",
+                                          segment_with="BF", channels=["YFP", "CFP"],
+                                          parameters="yeast-bf-40x")
+    exp.summary()
+
+.. code-block:: text
+
+    3 positions, 5 time points, 2 fluorescence channels (YFP, CFP)
+    Images to process: 30 · Cell-ID 1.5.0 at /usr/local/bin/cell
+
+    ! Position03, time05: CFP image missing
+
+    data = exp.run(output="results/")
+
+**3. Full control:** explicit parameters, a nuclear marker as third image,
+output folder, positions in parallel.
+
+.. code-block:: python
+
+    from pycellid.cellid import Parameters
+
+    params = Parameters.preset("yeast-bf-40x", max_pixels_per_cell=8000)
+    exp = pycellid.Experiment.from_folder(
+        "experiment/", engine="cellid", segment_with="BF",
+        channels=["YFP", "RFP"], nucleus_from="CFP", parameters=params)
+    data = exp.run(output="results/", workers=4)
+
+``segment(...)`` is ``Experiment.from_folder(...).run(...)``: it stops with an
+error where ``summary()`` would show one.
+
+
+Interface
+---------
+
+Engines
+~~~~~~~
+
+``engine`` chooses the segmenter, as ``engine`` does in
+``pandas.read_csv``. The first engine is ``"cellid"``; others can be added
+later without changing ``segment()``.
+
+* **The contract is what an engine returns**: a ``CellData`` with a common
+  core of columns (cell identifier, position, time point, channel, cell
+  position, area and total fluorescence), plus the columns specific to the
+  engine. The exact core list is fixed when ``segment()`` is implemented.
+* **Parameters belong to each engine**: those of Cell-ID live in
+  ``pycellid.cellid.Parameters``.
+* A future engine may only draw the contours and let Cell-ID measure and track
+  the cells (improvement M23 of the catalogue).
+
+Parameters of Cell-ID
+~~~~~~~~~~~~~~~~~~~~~
+
+``Parameters`` is an immutable object holding **validated values**; it is
+not a file. pyCellID writes ``parameters.txt`` itself, in its working folder,
+when it runs Cell-ID.
+
+.. code-block:: python
+
+    Parameters.preset("yeast-bf-40x")                                 # all values from the preset
+    Parameters.preset("yeast-bf-40x", background_reject_factor=0.95)  # the rest from the preset
+    Parameters()                                                      # error: choose a preset
+
+* **The starting point is always named.** The name of a preset says what
+  images its values were tuned for (``yeast-bf-40x``: yeast, bright field,
+  about 40x), so whoever images at 63x sees that it is not theirs (P08).
+* **Every parameter is always written.** Cell-ID's own defaults are never
+  used: they differ from rcell2's, and its default ``background_reject_factor``
+  of 3.0 finds almost no cells (B04, P03).
+* **Each value is converted and validated** with its type and range, or its
+  list of allowed values (``image_type``). An unknown name is an error with a
+  suggestion (*"did you mean background_reject_factor?"*).
+* ``params.to_text()`` shows the file that will be written.
+
+The first release has one preset, ``yeast-bf-40x``, with the values used by
+the tests and the tutorial of cellid (those of rcell2). Others are added when
+they are validated on real images.
+
+Finding the images: ``pattern``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Images are recognised by a readable pattern, with names in braces, so they
+never have to be renamed:
+
+.. code-block:: python
+
+    pattern="{channel}_Position{position}_time{time}.tif"       # default (Cell-ID, rcell2)
+    pattern="exp_w{wave}{channel}_s{position}_t{time}.TIF"     # MetaMorph multi-dimensional
+
+``{channel}``, ``{position}`` and ``{time}`` are required; any other name
+(``{wave}``) is matched and ignored. The pattern only identifies the images:
+the names Cell-ID receives are generated by pyCellID (see Security).
+
+Experiment metadata files (such as ``pdata.csv``) are not read; the
+documentation shows how to merge them with pandas.
+
+The Cell-ID program
+~~~~~~~~~~~~~~~~~~~
+
+Until it is distributed with pyCellID (Phase 3), the program ``cell`` is
+looked for, in this order: the ``cellid`` argument, the environment variable
+``CELLID_BIN``, and the ``PATH``. pyCellID resolves its absolute path, runs
+``cell -h``, checks that it prints ``Cell_ID Version 1.5.0``, and shows the
+path and version in ``summary()``.
+
+
+Validations before running
+--------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 20
+
+   * - Check
+     - Catalogue
+   * - Parameter names and values
+     - B04, B05
+   * - Every channel present at every position and time point
+     - B02, C02
+   * - Third-image list as long as the fluorescence list
+     - B19
+   * - At most 1000 images per position
+     - B07
+   * - Images are readable TIFFs, and all of a position have the same size
+     - C06
+   * - Expected cell size within the size limits (warning)
+     - P08
+
+
+Outputs
+-------
+
+For each position, the output folder holds what ``CellData.from_csv`` reads,
+plus what is needed to reproduce the run::
+
+    results/
+        Position01/
+            out_all
+            out_bf_fl_mapping
+            parameters.txt      # the exact parameters used
+            bf.txt, fl.txt      # the lists, with the generated image names
+            images.csv          # generated name -> original file
+            log.txt             # everything Cell-ID printed
+
+* Rows of recombined buds (``xpos < 0``, C91) are dropped from the table.
+* Channels are named as declared in ``channels``, and ``out_bf_fl_mapping``
+  is checked so that every channel got its own number (B02).
+* A failure explains itself: not *"exit status 4"*, but *"Cell-ID could not
+  open YFP_Position02_time03.tif"*, with the end of the log.
+
+
+Security
+--------
+
+Cell-ID is a C program with known memory errors (B06, B07, B15, B18, B20).
+pyCellID calls it so that those errors cannot be reached from its interface,
+and so that a crash cannot corrupt the Python process.
+
+**Phase 2: a separate process.** Cell-ID runs as its own process. If it
+crashes, Python only receives an exit code.
+
+1. **No shell.** ``subprocess.run([path, "-p", ...], shell=False)``, with the
+   arguments as a list: no file name is ever interpreted as a command.
+2. **Cell-ID only sees names generated by pyCellID.** In a working folder, the
+   images are linked with short fixed names (``img_0001.tif``). This also
+   prevents paths with spaces (C05) and paths over 500 characters (B15).
+3. **Parameters are written only from validated values.** No free text from
+   the user reaches ``parameters.txt``, where a line break could add another
+   parameter.
+4. **Inputs are validated before calling C**: list lengths (B07), dark and
+   flat images always as lists (B06), and every image read in Python first.
+   A malformed TIFF is the most dangerous input, since libtiff reads it inside
+   Cell-ID.
+5. **The right program runs**: absolute path and version check (see above).
+6. **Limits**: a timeout per position, the working folder as current
+   directory, and a minimal set of environment variables.
+
+Cell-ID runs with the permissions of the user. Processing one's own images
+carries a low risk; processing images from others (for example in a web
+service) requires isolating it, for instance in a container. The
+documentation says so.
+
+**Later: Cell-ID as a library.** Calling C functions from Python (``ctypes``,
+``cffi`` or an extension) would allow using parts of Cell-ID on their own:
+only the masks, some measurements, new filters. But a memory error would then
+break or silently corrupt Python itself. It requires, first:
+
+* fixing the memory errors of the catalogue;
+* functions that receive their arrays with explicit sizes, without global
+  variables (the reorganization planned for cellid 1.6.0);
+* sanitizers in the CI of cellid (already there) and fuzzing of its inputs;
+* validation in Python before every call.
+
+The interface of ``segment()`` does not change between the two.
+
+
+Out of scope for the first release
+----------------------------------
+
+* Pairing images by acquisition time (always by list: B10, B11).
+* FRET split images.
+* Recombination of buds as a default (it remains an explicit option).
+* Reading experiment metadata files.
+
+
+Open questions
+--------------
+
+* **Extending pandas.** Subclassing ``DataFrame`` is discouraged by pandas and
+  is lost after ``merge``; a registered accessor (``df.cellid``) survives any
+  pandas operation. Where the accessor finds the image folder (a column or an
+  explicit argument) is to be decided. It changes the current interface, so it
+  is discussed separately; it does not block ``segment()``.
+* **Links on Windows.** Symbolic links need privileges; hard links fail across
+  drives. The fallback is copying the images.
+* **More presets**, for example for 63x, once validated on real images.
+
+
+Implementation order
+--------------------
+
+One pull request each, with its tests:
+
+1. ``pycellid.cellid.Parameters`` and the ``yeast-bf-40x`` preset. Needs no
+   Cell-ID program.
+2. ``pattern`` and ``Experiment.from_folder`` with ``summary()``: finding the
+   images and validating them, without running anything.
+3. Finding and checking the ``cell`` program, the working folder with
+   generated names, and running Cell-ID for one position.
+4. ``run()`` and ``segment()``: all positions, reading the results into
+   ``CellData``, named channels, recombined buds dropped.
+5. Documentation: a tutorial from images to ``CellData``.
+
+The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` (when it
+exists) to run the tests of steps 3 and 4.

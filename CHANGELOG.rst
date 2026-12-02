@@ -2,6 +2,13 @@ PyCellID Changelog
 ===================
 
 
+Unreleased
+----------
+
+- Design document for running a segmentation from Python
+  (``docs/source/design/segment.rst``).
+
+
 Version (0.2.0)
 ------------------
 

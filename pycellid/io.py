@@ -125,7 +125,7 @@ def _decod_chanel(df_mapping, flag):
     return CHANNEL_REX.findall(path)[0][0].lower()
 
 
-def _make_cols_chan(df, df_map):
+def _make_cols_chan(df, df_map, channels=None):
     """
     Dataframe df is restructured.
 
@@ -138,6 +138,9 @@ def _make_cols_chan(df, df_map):
         Data Table ``cellID.out.all``.
     df_map : pandas.DataFrame
         Mapping Table 'cellID' ('out_bf_fl_mapping').
+    channels : dict, optional
+        The channel name of each flag. If not given, it is read from the
+        image names in ``df_map``.
 
     Return
     ------
@@ -152,7 +155,12 @@ def _make_cols_chan(df, df_map):
     df_flag = df.pivot(index=["ucid", "t_frame"], columns="flag", values=fluor)
 
     # Rename columns. Get all the flags:chanel in mapping
-    chanels = {fg: _decod_chanel(df_map, fg) for fg in df_map["flag"].unique()}
+    if channels is None:
+        chanels = {
+            fg: _decod_chanel(df_map, fg) for fg in df_map["flag"].unique()
+        }
+    else:
+        chanels = channels
 
     df_flag.columns = [f"{n[0]}_{chanels[n[1]]}" for n in df_flag.columns]
 

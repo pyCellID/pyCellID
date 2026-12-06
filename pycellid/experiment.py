@@ -28,12 +28,14 @@ read, and that the images of a position have the same size. Its
 # =============================================================================
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
 import pandas as pd
 
+from . import cellid as _cellid
 from .cellid import Parameters
 
 # =============================================================================
@@ -426,6 +428,76 @@ class Experiment:
         return sorted(self.images["time"].unique().tolist())
 
     # -------------------------------------------------------------------------
+    # Running
+    # -------------------------------------------------------------------------
+
+    def run(self, output, *, cellid=None, timeout=None, overwrite=False,
+            workers=1):
+        """Segment every position and read the results.
+
+        Parameters
+        ----------
+        output : str or pathlib.Path
+            The folder of the results: one ``PositionNN`` folder per
+            position (see :func:`pycellid.cellid.run_position`) and
+            ``annotated``, with the annotated images for the plots.
+        cellid : str or pathlib.Path, optional
+            The Cell-ID program; see :func:`pycellid.cellid.find_program`.
+        timeout : float, optional
+            Seconds allowed for each position.
+        overwrite : bool
+            Replace the results of earlier runs. Without it, nothing runs
+            if any position already has results.
+        workers : int
+            Positions run at the same time.
+
+        Returns
+        -------
+        pycellid.core.CellData
+            The channels named as in ``channels``, without the rows of
+            recombined buds.
+
+        Raises
+        ------
+        ValueError
+            If the experiment has errors (see :meth:`summary`).
+        FileExistsError
+            If a position already has results and ``overwrite`` is false.
+        pycellid.cellid.CellIDError
+            If Cell-ID is not found or fails on a position.
+        """
+        if self.errors:
+            raise ValueError(
+                "the experiment has errors; see its summary():\n"
+                + "\n".join(str(p) for p in self.errors)
+            )
+        if not isinstance(workers, int) or isinstance(workers, bool) \
+                or workers < 1:
+            raise ValueError("workers must be a whole number, 1 or more")
+        output = Path(output)
+        done = [p for p in self.positions
+                if (output / f"Position{p:02d}").exists()]
+        if done and not overwrite:
+            raise FileExistsError(
+                f"{output} already has results for positions {done}; use "
+                "overwrite=True to replace them"
+            )
+        program = _cellid.find_program(cellid)
+
+        def one(position):
+            return _cellid.run_position(
+                self, position, output, cellid=program, timeout=timeout,
+                overwrite=overwrite)
+
+        if workers == 1:
+            for position in self.positions:
+                one(position)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(one, self.positions))
+        return _cellid.read_results(output, self.positions)
+
+    # -------------------------------------------------------------------------
     # Summary
     # -------------------------------------------------------------------------
 
@@ -472,3 +544,49 @@ class Experiment:
 
 def _count(n, word):
     return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+# =============================================================================
+# ONE CALL
+# =============================================================================
+
+
+def segment(folder, *, channels, output="results", engine="cellid",
+            segment_with="BF", nucleus_from=None, parameters=None,
+            pattern=DEFAULT_PATTERN, cellid=None, timeout=None,
+            overwrite=False, workers=1):
+    """Segment the images of a folder and return the measurements.
+
+    ``segment(...)`` is ``Experiment.from_folder(...).run(...)``: it stops
+    with an error where :meth:`Experiment.summary` would show one. To look
+    at the images before running, use :class:`Experiment`.
+
+    Parameters
+    ----------
+    folder : str or pathlib.Path
+        The folder with the images.
+    channels : list of str
+        The fluorescence channels to measure (``["YFP", "CFP"]``).
+    output : str or pathlib.Path
+        The folder of the results, ``results`` in the current folder by
+        default.
+    engine, segment_with, nucleus_from, parameters, pattern
+        As in :meth:`Experiment.from_folder`.
+    cellid, timeout, overwrite, workers
+        As in :meth:`Experiment.run`.
+
+    Returns
+    -------
+    pycellid.core.CellData
+
+    Examples
+    --------
+    >>> import pycellid
+    >>> data = pycellid.segment("experiment/", channels=["YFP", "CFP"])
+    ... # doctest: +SKIP
+    """
+    experiment = Experiment.from_folder(
+        folder, channels=channels, engine=engine, segment_with=segment_with,
+        nucleus_from=nucleus_from, parameters=parameters, pattern=pattern)
+    return experiment.run(output, cellid=cellid, timeout=timeout,
+                          overwrite=overwrite, workers=workers)

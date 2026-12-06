@@ -2,8 +2,9 @@ Design: running a segmentation from Python (``segment``)
 ========================================================
 
 :Status: Proposal, to be implemented in pyCellID 0.3.0. Steps 1
-         (``pycellid.cellid.Parameters``), 2 (``Experiment.from_folder``)
-         and 3 (``pycellid.cellid.run_position``) are implemented.
+         (``pycellid.cellid.Parameters``), 2 (``Experiment.from_folder``),
+         3 (``pycellid.cellid.run_position``) and 4 (``Experiment.run``,
+         ``pycellid.segment``) are implemented.
 :Scope: Phase 2 of the project: from a folder of microscope images to a
         ``CellData`` table, without leaving Python.
 
@@ -211,17 +212,21 @@ limits (P08) needs a first segmentation and is left for later.
 Outputs
 -------
 
-For each position, the output folder holds what ``CellData.from_csv`` reads,
-plus what is needed to reproduce the run::
+For each position, the output folder holds the tables of Cell-ID and what is
+needed to reproduce the run::
 
     results/
+        annotated/              # the annotated images, linked with the
+                                # names the plots look for
+                                # (YFP_Position01_time01.tif.out.tif)
         Position01/
             out_all
             out_bf_fl_mapping
             parameters.txt      # the exact parameters used
             bf.txt, fl.txt      # the lists, with the generated image names
             third.txt           # with a nuclear marker
-            images.csv          # generated name -> original file
+            images.csv          # generated name -> channel, t_frame,
+                                # original file
             log.txt             # everything Cell-ID printed
             images/             # the linked images and the annotated
                                 # copies (.out.tif) that Cell-ID writes
@@ -232,9 +237,19 @@ The generated names are ``bf_t0001.tif`` (bright field), ``f01_t0001.tif``,
 the results are identical to a run with the original names. An existing
 position folder is replaced only with ``overwrite=True``.
 
+* ``run()`` returns ``read_results(output)``: a ``CellData`` with the columns
+  of ``CellData.from_csv`` (one row per cell and time point, the
+  fluorescence columns of each channel named after it, ``f_tot_yfp``), whose
+  path is ``output/annotated``, so the plots find the annotated images. A
+  saved run is read again with ``pycellid.cellid.read_results("results/")``;
+  ``CellData.from_csv`` stays for the outputs of rcell2, whose image names
+  carry the channel.
 * Rows of recombined buds (``xpos < 0``, C91) are dropped from the table.
-* Channels are named as declared in ``channels``, and ``out_bf_fl_mapping``
-  is checked so that every channel got its own number (B02).
+* Channels are named as declared in ``channels`` (from ``images.csv``), and
+  ``out_bf_fl_mapping`` is checked so that every channel got its own number
+  (B02).
+* Nothing runs if a position already has results, unless ``overwrite=True``;
+  ``workers`` runs positions at the same time.
 * A failure explains itself: not *"exit status 4"*, but *"Cell-ID could not
   open YFP_Position02_time03.tif"*, with the end of the log.
 
@@ -324,7 +339,7 @@ One pull request each, with its tests:
    works (hard links fail across drives, symbolic links may need
    privileges on Windows).
 4. ``run()`` and ``segment()``: all positions, reading the results into
-   ``CellData``, named channels, recombined buds dropped.
+   ``CellData``, named channels, recombined buds dropped. *Done.*
 5. Documentation: a tutorial from images to ``CellData``.
 
 The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` (when it

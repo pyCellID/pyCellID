@@ -44,6 +44,11 @@ import subprocess
 import warnings
 from pathlib import Path
 
+import pandas as pd
+
+from . import io
+from .core import CellData
+
 # =============================================================================
 # THE 31 PARAMETERS
 # =============================================================================
@@ -707,12 +712,13 @@ def _plan(images, position, channels, segment_with, nucleus_from):
     rows = []
     here = images[images["position"] == position]
     by_key = {(r.time, r.channel): r.path for r in here.itertuples()}
-    for time in sorted(here["time"].unique()):
+    for frame, time in enumerate(sorted(here["time"].unique())):
         bright = f"bf_t{time:04d}.tif"
         third = f"nuc_t{time:04d}.tif" if nucleus_from else None
         for k, channel in enumerate(channels, start=1):
             rows.append({
                 "time": int(time),
+                "frame": frame,
                 "channel": channel,
                 "bright": bright,
                 "bright_source": by_key[(time, segment_with)],
@@ -738,10 +744,15 @@ def run_position(experiment, position, output, *, cellid=None,
         out_all, out_bf_fl_mapping   the tables of Cell-ID
         parameters.txt               the parameters used
         bf.txt, fl.txt, third.txt    the lists, with the generated names
-        images.csv                   generated name -> original file
+        images.csv                   generated name -> channel, t_frame
+                                     and original file
         log.txt                      everything Cell-ID printed
         images/                      the linked images and the annotated
                                      copies (.out.tif) written by Cell-ID
+
+    The annotated images are also linked in ``output/annotated`` with the
+    names that the plots of :class:`~pycellid.core.CellData` look for
+    (``YFP_Position01_time01.tif.out.tif``).
 
     Parameters
     ----------
@@ -793,11 +804,17 @@ def run_position(experiment, position, output, *, cellid=None,
 
     rows = _plan(experiment.images, position, experiment.channels,
                  experiment.segment_with, experiment.nucleus_from)
+    channel_of = {"bright": experiment.segment_with,
+                  "third": experiment.nucleus_from}
     links = {}
+    entries = []
     for row in rows:
         for kind in ("bright", "fluor", "third"):
             if row[kind] and row[kind] not in links:
                 links[row[kind]] = row[f"{kind}_source"]
+                entries.append((row[kind], channel_of.get(kind) or
+                                row["channel"], row["frame"],
+                                row[f"{kind}_source"]))
     for name, source in links.items():
         _link(Path(source).resolve(), images_folder / name)
 
@@ -815,9 +832,8 @@ def run_position(experiment, position, output, *, cellid=None,
     with open(folder / "images.csv", "w", newline="",
               encoding="utf-8") as table:
         writer = csv.writer(table)
-        writer.writerow(["name", "source"])
-        for name, source in links.items():
-            writer.writerow([name, source])
+        writer.writerow(["name", "channel", "t_frame", "source"])
+        writer.writerows(entries)
 
     environment = {k: os.environ[k] for k in _ENVIRONMENT if k in os.environ}
     log_path = folder / "log.txt"
@@ -836,7 +852,33 @@ def run_position(experiment, position, output, *, cellid=None,
     if done.returncode != 0:
         raise CellIDError(_failure(position, done.returncode, log_path,
                                    links))
+    _link_annotated(entries, position, images_folder,
+                    Path(output) / ANNOTATED)
     return folder
+
+
+#: Folder of the results where the annotated images are linked with the
+#: names that the plots of :class:`~pycellid.core.CellData` look for.
+ANNOTATED = "annotated"
+
+
+def _link_annotated(entries, position, images_folder, annotated):
+    """Link the annotated images as ``YFP_Position01_time01.tif.out.tif``.
+
+    ``t_frame`` 0 is ``time01``, as in :func:`pycellid.images.img_name`.
+    """
+    annotated.mkdir(parents=True, exist_ok=True)
+    for name, channel, frame, _ in entries:
+        source = images_folder / f"{name}.out.tif"
+        if not source.exists():
+            continue
+        target = annotated / (
+            f"{channel.upper()}_Position{position:02d}_"
+            f"time{frame + 1:02d}.tif.out.tif"
+        )
+        if target.exists() or target.is_symlink():
+            target.unlink()
+        _link(source.resolve(), target)
 
 
 def _failure(position, code, log_path, links):
@@ -856,3 +898,95 @@ def _failure(position, code, log_path, links):
         f"Cell-ID failed on Position {position} ({why}). "
         f"End of {log_path}:\n{tail}"
     )
+
+
+# =============================================================================
+# READING THE RESULTS
+# =============================================================================
+
+
+def read_position(folder):
+    """Read the table of one position run by :func:`run_position`.
+
+    Parameters
+    ----------
+    folder : str or pathlib.Path
+        A position folder, such as ``results/Position01``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        In the format of :class:`~pycellid.core.CellData`: one row per cell
+        and time point, ``pos``, ``t_frame``, ``ucid`` and ``cellID`` first,
+        and the fluorescence columns of each channel named after it
+        (``f_tot_yfp``). The rows of recombined buds (``xpos < 0``, C91)
+        are dropped.
+
+    Raises
+    ------
+    CellIDError
+        If the tables are missing, or a channel did not get its own number
+        in ``out_bf_fl_mapping`` (B02).
+    """
+    folder = Path(folder)
+    match = re.fullmatch(r"Position([0-9]+)", folder.name)
+    if not match:
+        raise CellIDError(f"{folder} is not a position folder (PositionNN)")
+    position = int(match.group(1))
+    for needed in ("out_all", "out_bf_fl_mapping", "images.csv"):
+        if not (folder / needed).is_file():
+            raise CellIDError(f"no {needed} in {folder}")
+
+    names = pd.read_csv(folder / "images.csv")
+    channel_of = dict(zip(names["name"], names["channel"]))
+    mapping = pd.read_table(folder / "out_bf_fl_mapping")
+    mapping.columns = mapping.columns.str.strip()
+    pairs = {(int(f), channel_of[n]) for f, n in
+             zip(mapping["flag"], mapping["fluor"])}
+    flags = {}
+    for flag, channel in sorted(pairs):
+        if flag in flags or channel in flags.values():
+            raise CellIDError(
+                f"{folder / 'out_bf_fl_mapping'}: the channels did not get "
+                "one number each (B02)"
+            )
+        flags[flag] = channel
+
+    table = io.read_df(folder / "out_all")
+    table = table[table["xpos"] >= 0].reset_index(drop=True)
+    table = io._create_ucid(table, position)
+    table["pos"] = position
+    return io._make_cols_chan(
+        table, mapping, channels={f: c.lower() for f, c in flags.items()}
+    )
+
+
+def read_results(output, positions=None):
+    """Read the results of :func:`run_position` into a ``CellData``.
+
+    Parameters
+    ----------
+    output : str or pathlib.Path
+        The folder given to :func:`run_position` or ``Experiment.run``.
+    positions : list of int, optional
+        The positions to read; all those found, by default.
+
+    Returns
+    -------
+    pycellid.core.CellData
+        Its path is ``output/annotated``, where the plots find the
+        annotated images.
+    """
+    output = Path(output)
+    if positions is None:
+        folders = sorted(p for p in output.glob("Position*")
+                         if (p / "out_all").is_file())
+    else:
+        folders = [output / f"Position{p:02d}" for p in positions]
+    if not folders:
+        raise CellIDError(f"no results in {output}")
+    table = pd.concat([read_position(f) for f in folders],
+                      ignore_index=True)
+    annotated = output / ANNOTATED
+    annotated.mkdir(parents=True, exist_ok=True)
+    return CellData(path=annotated, df=table)

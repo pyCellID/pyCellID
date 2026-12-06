@@ -29,6 +29,12 @@ Unreleased
 - The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` to
   run the tests that need it; elsewhere they are skipped unless
   ``CELLID_BIN`` or ``PATH`` finds the program.
+- ``Experiment.run`` and ``pycellid.segment``: segment every position (one
+  at a time, or several with ``workers``) and return a ``CellData`` with
+  the channels named as in ``channels`` and without the rows of recombined
+  buds. ``pycellid.cellid.read_results`` reads a saved run again; the
+  annotated images are linked in ``output/annotated`` with the names the
+  plots look for.
 
 
 Version (0.2.0)

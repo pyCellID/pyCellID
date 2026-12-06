@@ -11,6 +11,13 @@ pycellid.cellid module
    :members: Parameters, ParameterError
    :show-inheritance:
 
+pycellid.experiment module
+--------------------------
+
+.. automodule:: pycellid.experiment
+   :members: Experiment, Problem, compile_pattern, find_images
+   :show-inheritance:
+
 pycellid.core module
 --------------------
 

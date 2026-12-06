@@ -12,6 +12,13 @@ Unreleased
   ``from_file`` to read a ``parameters.txt`` and ``to_text``/``to_file``
   to write it. Names, values and combinations that Cell-ID would accept
   silently are errors.
+- ``pycellid.Experiment.from_folder``: finds the images of an experiment by
+  a pattern of their names (``{channel}_Position{position}_time{time}.tif``
+  by default) and checks them before running: every channel at every
+  position and time point, every image readable, the same size within a
+  position. ``summary()`` prints what will be processed and what is wrong.
+- ``pillow`` is now an explicit dependency (it was already required by
+  matplotlib).
 
 
 Version (0.2.0)

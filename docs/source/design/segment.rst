@@ -1,10 +1,8 @@
 Design: running a segmentation from Python (``segment``)
 ========================================================
 
-:Status: Proposal, to be implemented in pyCellID 0.3.0. Steps 1
-         (``pycellid.cellid.Parameters``), 2 (``Experiment.from_folder``),
-         3 (``pycellid.cellid.run_position``) and 4 (``Experiment.run``,
-         ``pycellid.segment``) are implemented.
+:Status: Implemented for pyCellID 0.3.0 (the five steps below). The open
+         questions remain open.
 :Scope: Phase 2 of the project: from a folder of microscope images to a
         ``CellData`` table, without leaving Python.
 
@@ -340,7 +338,8 @@ One pull request each, with its tests:
    privileges on Windows).
 4. ``run()`` and ``segment()``: all positions, reading the results into
    ``CellData``, named channels, recombined buds dropped. *Done.*
-5. Documentation: a tutorial from images to ``CellData``.
+5. Documentation: a tutorial from images to ``CellData``
+   (``notes/segment.ipynb``, executed with Cell-ID 1.5.0). *Done.*
 
 The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` (when it
 exists) to run the tests of steps 3 and 4.

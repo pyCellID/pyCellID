@@ -35,6 +35,9 @@ Unreleased
   buds. ``pycellid.cellid.read_results`` reads a saved run again; the
   annotated images are linked in ``output/annotated`` with the names the
   plots look for.
+- Tutorial *From images to a table*: the sample images segmented and
+  measured from Python, executed with Cell-ID 1.5.0. The installation page
+  says how to get Cell-ID.
 
 
 Version (0.2.0)

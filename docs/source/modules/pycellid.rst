@@ -9,14 +9,14 @@ pycellid.cellid module
 
 .. automodule:: pycellid.cellid
    :members: Parameters, ParameterError, find_program, program_version,
-             run_position, CellIDError
+             run_position, read_position, read_results, CellIDError
    :show-inheritance:
 
 pycellid.experiment module
 --------------------------
 
 .. automodule:: pycellid.experiment
-   :members: Experiment, Problem, compile_pattern, find_images
+   :members: Experiment, Problem, segment, compile_pattern, find_images
    :show-inheritance:
 
 pycellid.core module

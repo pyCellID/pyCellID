@@ -8,7 +8,8 @@ pycellid.cellid module
 ----------------------
 
 .. automodule:: pycellid.cellid
-   :members: Parameters, ParameterError
+   :members: Parameters, ParameterError, find_program, program_version,
+             run_position, CellIDError
    :show-inheritance:
 
 pycellid.experiment module

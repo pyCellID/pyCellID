@@ -19,6 +19,16 @@ Unreleased
   position. ``summary()`` prints what will be processed and what is wrong.
 - ``pillow`` is now an explicit dependency (it was already required by
   matplotlib).
+- ``pycellid.cellid.find_program`` finds Cell-ID (argument, ``CELLID_BIN``
+  or ``PATH``) and checks that it is version 1.5.0;
+  ``pycellid.cellid.run_position`` runs it on one position of an
+  ``Experiment``, as a separate process without a shell, on images linked
+  with generated names, and writes the tables, the lists, the parameters
+  and the log to ``output/PositionNN``. Failures are explained in the names
+  of the original files.
+- The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` to
+  run the tests that need it; elsewhere they are skipped unless
+  ``CELLID_BIN`` or ``PATH`` finds the program.
 
 
 Version (0.2.0)

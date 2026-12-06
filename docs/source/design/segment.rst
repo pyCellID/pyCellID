@@ -2,8 +2,8 @@ Design: running a segmentation from Python (``segment``)
 ========================================================
 
 :Status: Proposal, to be implemented in pyCellID 0.3.0. Steps 1
-         (``pycellid.cellid.Parameters``) and 2 (``Experiment.from_folder``)
-         are implemented.
+         (``pycellid.cellid.Parameters``), 2 (``Experiment.from_folder``)
+         and 3 (``pycellid.cellid.run_position``) are implemented.
 :Scope: Phase 2 of the project: from a folder of microscope images to a
         ``CellData`` table, without leaving Python.
 
@@ -220,8 +220,17 @@ plus what is needed to reproduce the run::
             out_bf_fl_mapping
             parameters.txt      # the exact parameters used
             bf.txt, fl.txt      # the lists, with the generated image names
+            third.txt           # with a nuclear marker
             images.csv          # generated name -> original file
             log.txt             # everything Cell-ID printed
+            images/             # the linked images and the annotated
+                                # copies (.out.tif) that Cell-ID writes
+
+The generated names are ``bf_t0001.tif`` (bright field), ``f01_t0001.tif``,
+``f02_t0001.tif``... (fluorescence, one number per channel, in the order of
+``channels``) and ``nuc_t0001.tif`` (nuclear marker). With the same images,
+the results are identical to a run with the original names. An existing
+position folder is replaced only with ``overwrite=True``.
 
 * Rows of recombined buds (``xpos < 0``, C91) are dropped from the table.
 * Channels are named as declared in ``channels``, and ``out_bf_fl_mapping``
@@ -257,8 +266,9 @@ crashes, Python only receives an exit code.
    A malformed TIFF is the most dangerous input, since libtiff reads it inside
    Cell-ID.
 5. **The right program runs**: absolute path and version check (see above).
-6. **Limits**: a timeout per position, the working folder as current
-   directory, and a minimal set of environment variables.
+6. **Limits**: an optional timeout per position, the working folder as
+   current directory, and a minimal set of environment variables (``PATH``,
+   ``HOME``, ``LANG`` and, on Windows, ``SYSTEMROOT``, ``TEMP``, ``TMP``).
 
 Cell-ID runs with the permissions of the user. Processing one's own images
 carries a low risk; processing images from others (for example in a web
@@ -296,8 +306,6 @@ Open questions
   pandas operation. Where the accessor finds the image folder (a column or an
   explicit argument) is to be decided. It changes the current interface, so it
   is discussed separately; it does not block ``segment()``.
-* **Links on Windows.** Symbolic links need privileges; hard links fail across
-  drives. The fallback is copying the images.
 * **Values for other images**, for example for 63x, once validated on real
   images: as documented examples or as presets.
 
@@ -311,7 +319,10 @@ One pull request each, with its tests:
 2. ``pattern`` and ``Experiment.from_folder`` with ``summary()``: finding the
    images and validating them, without running anything. *Done.*
 3. Finding and checking the ``cell`` program, the working folder with
-   generated names, and running Cell-ID for one position.
+   generated names, and running Cell-ID for one position. *Done.* The
+   images are hard-linked, or symbolically linked, or copied: the first that
+   works (hard links fail across drives, symbolic links may need
+   privileges on Windows).
 4. ``run()`` and ``segment()``: all positions, reading the results into
    ``CellData``, named channels, recombined buds dropped.
 5. Documentation: a tutorial from images to ``CellData``.

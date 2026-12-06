@@ -7,6 +7,11 @@ Unreleased
 
 - Design document for running a segmentation from Python
   (``docs/source/design/segment.rst``).
+- ``pycellid.cellid.Parameters``: validated parameters of a Cell-ID run,
+  with the values of rcell2 by default, any parameter by name,
+  ``from_file`` to read a ``parameters.txt`` and ``to_text``/``to_file``
+  to write it. Names, values and combinations that Cell-ID would accept
+  silently are errors.
 
 
 Version (0.2.0)

@@ -4,6 +4,13 @@ pycellid package
 Submodules
 ----------
 
+pycellid.cellid module
+----------------------
+
+.. automodule:: pycellid.cellid
+   :members: Parameters, ParameterError
+   :show-inheritance:
+
 pycellid.core module
 --------------------
 

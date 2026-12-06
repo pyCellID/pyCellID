@@ -8,6 +8,24 @@ using pip from `PyPI <https://pypi.org/>`_.
 
     $ pip install pycellid
 
+Cell-ID
+-------
+
+To segment images from Python (:func:`pycellid.segment`, see
+:doc:`segment`), pyCellID runs the program ``cell`` of
+`Cell-ID <https://cellid.readthedocs.io>`_ **1.5.0**, which is installed
+apart: its `tutorial <https://cellid.readthedocs.io/en/latest/user/tutorial.html>`_
+explains how to build it on Linux, macOS and Windows. pyCellID looks for the
+program in the ``cellid`` argument, then in the environment variable
+``CELLID_BIN``, then in the ``PATH``:
+
+.. code-block:: bash
+
+    $ export CELLID_BIN=/path/to/cellid/cell
+
+Reading tables that Cell-ID or rcell2 already wrote
+(:meth:`pycellid.core.CellData.from_csv`) does not need it.
+
 Development
 -----------
 

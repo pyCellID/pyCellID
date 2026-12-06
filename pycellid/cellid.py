@@ -33,10 +33,14 @@ The meaning of every parameter, with what to expect from it, is in the
 # IMPORTS
 # =============================================================================
 
+import csv
 import difflib
 import math
 import numbers
+import os
 import re
+import shutil
+import subprocess
 import warnings
 from pathlib import Path
 
@@ -574,3 +578,281 @@ def _format(value):
 
 _DEFAULT = None
 _DEFAULT = Parameters()
+
+
+# =============================================================================
+# THE PROGRAM
+# =============================================================================
+
+#: The version of Cell-ID that pyCellID is written for.
+REQUIRED_VERSION = "1.5.0"
+
+_VERSION = re.compile(r"Cell_ID Version ([0-9]+(?:\.[0-9]+)+)")
+
+
+class CellIDError(RuntimeError):
+    """Cell-ID could not be found, is not the right version, or failed."""
+
+
+def find_program(cellid=None):
+    """Find the Cell-ID program and check its version.
+
+    The program is looked for, in this order: the ``cellid`` argument, the
+    environment variable ``CELLID_BIN``, and the ``PATH`` (as ``cell``).
+
+    Parameters
+    ----------
+    cellid : str or pathlib.Path, optional
+        The path to the program.
+
+    Returns
+    -------
+    pathlib.Path
+        The absolute path to the program.
+
+    Raises
+    ------
+    CellIDError
+        If the program is not found or is not the version pyCellID needs.
+    """
+    if cellid is not None:
+        candidate, source = Path(cellid), "the cellid argument"
+    elif os.environ.get("CELLID_BIN"):
+        candidate, source = Path(os.environ["CELLID_BIN"]), "CELLID_BIN"
+    else:
+        found = shutil.which("cell")
+        if found is None:
+            raise CellIDError(
+                "Cell-ID not found: install it and put the program 'cell' "
+                "in the PATH, set CELLID_BIN, or pass cellid=<path>"
+            )
+        candidate, source = Path(found), "the PATH"
+    candidate = candidate.expanduser().resolve()
+    if not candidate.is_file():
+        raise CellIDError(f"no program at {candidate} (from {source})")
+    version = program_version(candidate)
+    if version != REQUIRED_VERSION:
+        raise CellIDError(
+            f"{candidate} is Cell-ID {version}; pyCellID needs "
+            f"{REQUIRED_VERSION}"
+        )
+    return candidate
+
+
+def program_version(path):
+    """Return the version that a Cell-ID program reports with ``-h``.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+
+    Returns
+    -------
+    str or None
+        ``None`` if the program does not say a version.
+    """
+    try:
+        done = subprocess.run(
+            [str(path), "-h"], capture_output=True, text=True,
+            errors="replace", timeout=30, shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CellIDError(f"{path} cannot be run ({error})") from None
+    match = _VERSION.search(done.stdout + done.stderr)
+    return match.group(1) if match else None
+
+
+# =============================================================================
+# RUNNING ONE POSITION
+# =============================================================================
+
+#: What the exit codes of Cell-ID mean (C06 of the behaviour catalogue).
+EXIT_CODES = {
+    3: "the image lists have different lengths",
+    4: "an image could not be opened",
+    6: "the images have different sizes",
+    7: "a list or an output file could not be opened",
+}
+
+#: Environment variables passed to Cell-ID; all others are left out.
+_ENVIRONMENT = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "LANG")
+
+_LOG_LINES = 15
+
+
+def _link(source, target):
+    """Make ``target`` show ``source``, never changing it.
+
+    A hard link, a symbolic link or a copy, the first that works.
+    """
+    try:
+        os.link(source, target)
+        return
+    except OSError:
+        pass
+    try:
+        os.symlink(source, target)
+        return
+    except OSError:
+        pass
+    shutil.copyfile(source, target)
+
+
+def _plan(images, position, channels, segment_with, nucleus_from):
+    """Return the rows of the lists of one position, with generated names.
+
+    One row per fluorescence image, ordered by time and then by channel:
+    line *n* of every list goes with line *n* of the others.
+    """
+    rows = []
+    here = images[images["position"] == position]
+    by_key = {(r.time, r.channel): r.path for r in here.itertuples()}
+    for time in sorted(here["time"].unique()):
+        bright = f"bf_t{time:04d}.tif"
+        third = f"nuc_t{time:04d}.tif" if nucleus_from else None
+        for k, channel in enumerate(channels, start=1):
+            rows.append({
+                "time": int(time),
+                "channel": channel,
+                "bright": bright,
+                "bright_source": by_key[(time, segment_with)],
+                "fluor": f"f{k:02d}_t{time:04d}.tif",
+                "fluor_source": by_key[(time, channel)],
+                "third": third,
+                "third_source": (by_key[(time, nucleus_from)]
+                                 if nucleus_from else None),
+            })
+    return rows
+
+
+def run_position(experiment, position, output, *, cellid=None,
+                 timeout=None, overwrite=False):
+    """Run Cell-ID on one position of an experiment.
+
+    Cell-ID runs as a separate process, without a shell, in a working
+    folder where the images are linked with short names generated by
+    pyCellID (``f01_t0001.tif``); it never sees the original paths. The
+    folder ``output/PositionNN`` gets the tables of Cell-ID and what is
+    needed to repeat the run::
+
+        out_all, out_bf_fl_mapping   the tables of Cell-ID
+        parameters.txt               the parameters used
+        bf.txt, fl.txt, third.txt    the lists, with the generated names
+        images.csv                   generated name -> original file
+        log.txt                      everything Cell-ID printed
+        images/                      the linked images and the annotated
+                                     copies (.out.tif) written by Cell-ID
+
+    Parameters
+    ----------
+    experiment : pycellid.Experiment
+        Without errors in its ``problems``.
+    position : int
+    output : str or pathlib.Path
+        The folder of the results; it is created if needed.
+    cellid : str or pathlib.Path, optional
+        The program; see :func:`find_program`.
+    timeout : float, optional
+        Seconds before the run is stopped. No limit by default.
+    overwrite : bool
+        Replace the results of an earlier run of this position.
+
+    Returns
+    -------
+    pathlib.Path
+        The folder of this position, ``output/PositionNN``.
+
+    Raises
+    ------
+    ValueError
+        If the experiment has errors or no such position.
+    FileExistsError
+        If the position was already run and ``overwrite`` is false.
+    CellIDError
+        If the program is not found, or Cell-ID fails: the message says
+        why, with the end of its log, in the names of the original files.
+    """
+    if experiment.errors:
+        raise ValueError(
+            "the experiment has errors; see its summary():\n"
+            + "\n".join(str(p) for p in experiment.errors)
+        )
+    if position not in experiment.positions:
+        raise ValueError(f"no position {position} in the experiment")
+    program = find_program(cellid)
+
+    folder = Path(output) / f"Position{position:02d}"
+    if folder.exists():
+        if not overwrite:
+            raise FileExistsError(
+                f"{folder} exists; use overwrite=True to replace it"
+            )
+        shutil.rmtree(folder)
+    images_folder = folder / "images"
+    images_folder.mkdir(parents=True)
+
+    rows = _plan(experiment.images, position, experiment.channels,
+                 experiment.segment_with, experiment.nucleus_from)
+    links = {}
+    for row in rows:
+        for kind in ("bright", "fluor", "third"):
+            if row[kind] and row[kind] not in links:
+                links[row[kind]] = row[f"{kind}_source"]
+    for name, source in links.items():
+        _link(Path(source).resolve(), images_folder / name)
+
+    (folder / "bf.txt").write_text(
+        "".join(r["bright"] + "\n" for r in rows), encoding="ascii")
+    (folder / "fl.txt").write_text(
+        "".join(r["fluor"] + "\n" for r in rows), encoding="ascii")
+    arguments = [str(program), "-p", "../parameters.txt",
+                 "-b", "../bf.txt", "-f", "../fl.txt", "-o", "../out"]
+    if experiment.nucleus_from:
+        (folder / "third.txt").write_text(
+            "".join(r["third"] + "\n" for r in rows), encoding="ascii")
+        arguments += ["-g", "../third.txt"]
+    experiment.parameters.to_file(folder / "parameters.txt")
+    with open(folder / "images.csv", "w", newline="",
+              encoding="utf-8") as table:
+        writer = csv.writer(table)
+        writer.writerow(["name", "source"])
+        for name, source in links.items():
+            writer.writerow([name, source])
+
+    environment = {k: os.environ[k] for k in _ENVIRONMENT if k in os.environ}
+    log_path = folder / "log.txt"
+    try:
+        with open(log_path, "w", encoding="utf-8",
+                  errors="replace") as log:
+            done = subprocess.run(
+                arguments, cwd=images_folder, stdout=log,
+                stderr=subprocess.STDOUT, timeout=timeout, shell=False,
+                env=environment,
+            )
+    except subprocess.TimeoutExpired:
+        raise CellIDError(
+            f"Cell-ID did not finish Position {position} within {timeout} s"
+        ) from None
+    if done.returncode != 0:
+        raise CellIDError(_failure(position, done.returncode, log_path,
+                                   links))
+    return folder
+
+
+def _failure(position, code, log_path, links):
+    """Explain a failed run in the names of the original files."""
+    if code < 0:
+        why = f"Cell-ID crashed (signal {-code})"
+    else:
+        why = f"exit code {code}"
+        if code in EXIT_CODES:
+            why += f": {EXIT_CODES[code]}"
+    lines = log_path.read_text(encoding="utf-8",
+                               errors="replace").splitlines()
+    tail = "\n".join(lines[-_LOG_LINES:])
+    for name, source in links.items():
+        tail = tail.replace(name, Path(source).name)
+    return (
+        f"Cell-ID failed on Position {position} ({why}). "
+        f"End of {log_path}:\n{tail}"
+    )

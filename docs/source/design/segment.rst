@@ -1,7 +1,8 @@
 Design: running a segmentation from Python (``segment``)
 ========================================================
 
-:Status: Proposal, to be implemented in pyCellID 0.3.0
+:Status: Proposal, to be implemented in pyCellID 0.3.0. Step 1
+         (``pycellid.cellid.Parameters``) is implemented.
 :Scope: Phase 2 of the project: from a folder of microscope images to a
         ``CellData`` table, without leaving Python.
 
@@ -32,7 +33,7 @@ Three levels of use
     import pycellid
 
     data = pycellid.segment("experiment/", engine="cellid",
-                            channels=["YFP", "CFP"], parameters="yeast-bf-40x")
+                            channels=["YFP", "CFP"])
     data.get_dataframe()
 
 **2. Review before running.** This is the central level: it is where the
@@ -41,8 +42,7 @@ pitfalls found by the tests of cellid are caught.
 .. code-block:: python
 
     exp = pycellid.Experiment.from_folder("experiment/", engine="cellid",
-                                          segment_with="BF", channels=["YFP", "CFP"],
-                                          parameters="yeast-bf-40x")
+                                          segment_with="BF", channels=["YFP", "CFP"])
     exp.summary()
 
 .. code-block:: text
@@ -61,7 +61,7 @@ output folder, positions in parallel.
 
     from pycellid.cellid import Parameters
 
-    params = Parameters.preset("yeast-bf-40x", max_pixels_per_cell=8000)
+    params = Parameters(max_pixels_per_cell=8000)
     exp = pycellid.Experiment.from_folder(
         "experiment/", engine="cellid", segment_with="BF",
         channels=["YFP", "RFP"], nucleus_from="CFP", parameters=params)
@@ -95,28 +95,48 @@ Parameters of Cell-ID
 
 ``Parameters`` is an immutable object holding **validated values**; it is
 not a file. pyCellID writes ``parameters.txt`` itself, in its working folder,
-when it runs Cell-ID.
+when it runs Cell-ID. When no parameters are given, ``segment()`` uses
+``Parameters()``.
 
 .. code-block:: python
 
-    Parameters.preset("yeast-bf-40x")                                 # all values from the preset
-    Parameters.preset("yeast-bf-40x", background_reject_factor=0.95)  # the rest from the preset
-    Parameters()                                                      # error: choose a preset
+    from pycellid.cellid import Parameters
 
-* **The starting point is always named.** The name of a preset says what
-  images its values were tuned for (``yeast-bf-40x``: yeast, bright field,
-  about 40x), so whoever images at 63x sees that it is not theirs (P08).
-* **Every parameter is always written.** Cell-ID's own defaults are never
-  used: they differ from rcell2's, and its default ``background_reject_factor``
-  of 3.0 finds almost no cells (B04, P03).
-* **Each value is converted and validated** with its type and range, or its
-  list of allowed values (``image_type``). An unknown name is an error with a
-  suggestion (*"did you mean background_reject_factor?"*).
-* ``params.to_text()`` shows the file that will be written.
+    Parameters()                                   # the values of rcell2
+    Parameters(max_pixels_per_cell=8000)           # any parameter by name
+    Parameters.from_file("parameters.txt")         # a file of rcell2, checked
+    params.replace(background_reject_factor=0.9)   # a modified copy
+    params.to_text()                               # the file that will be written
 
-The first release has one preset, ``yeast-bf-40x``, with the values used by
-the tests and the tutorial of cellid (those of rcell2). Others are added when
-they are validated on real images.
+* **The starting point is the values of rcell2**, also used by the tests and
+  the tutorial of cellid. There are no presets: a named preset would suggest
+  values validated for a kind of image, and we have no such validation yet.
+  The documentation says that the size limits are in pixels and must follow
+  the magnification (P08).
+* **Every basic parameter and nucleus radius is always written.** Cell-ID's
+  own defaults are never used: they differ from rcell2's, and its default
+  ``background_reject_factor`` of 3.0 finds almost no cells (B04, P03, P10).
+  Switches are written only when on, optional values only when set.
+* **Any parameter of Cell-ID can be given by name**, and each value is
+  converted and validated: whole numbers as plain decimals (B21), readable
+  numbers within their range (B22), words from their list (B23, P14), the
+  recombination criteria as ``(flag, cut)`` pairs (P18). An unknown name is
+  an error with a suggestion (*"did you mean 'background_reject_factor'?"*).
+* **Combinations that Cell-ID resolves silently are errors**: both
+  whole-image alignments (P16), recombination criteria without
+  ``do_recombination`` or the reverse (P19), ``force_nucleus_in_center`` with
+  a third image (B24), size limits out of order. ``min_pixels_per_cell``
+  under 75 gives a warning, since it has no effect (C12).
+  ``recombination_all_new_cells`` is written before the nucleus criterion,
+  whose order Cell-ID would get wrong (B26).
+* **Three of the 31 parameters are refused, with the reason**:
+  ``append_output`` (pyCellID writes each position to its own folder),
+  ``paw_output`` (it replaces the table pyCellID reads) and ``fret`` (not
+  verified). So are ``bf_fl_mapping time`` (B10, B11) and ``image_type
+  hexagonal_grid`` (not for cells).
+* ``Parameters.from_file`` reads a ``parameters.txt``, such as those of
+  rcell2, checking every line: an unknown name, an unreadable value or a
+  repeated parameter is an error with its line number.
 
 Finding the images: ``pattern``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -204,8 +224,12 @@ crashes, Python only receives an exit code.
 1. **No shell.** ``subprocess.run([path, "-p", ...], shell=False)``, with the
    arguments as a list: no file name is ever interpreted as a command.
 2. **Cell-ID only sees names generated by pyCellID.** In a working folder, the
-   images are linked with short fixed names (``img_0001.tif``). This also
-   prevents paths with spaces (C05) and paths over 500 characters (B15).
+   images are linked with short fixed names (``img_0001.tif``), and Cell-ID
+   runs in that folder. This also prevents paths with spaces (C05), paths
+   over 500 characters (B15), and the files that Cell-ID writes to a path
+   built from the image name: with a folder in it, the cell images of
+   ``output_individual_cells`` are lost (B28) and recombination crashes
+   (B29).
 3. **Parameters are written only from validated values.** No free text from
    the user reaches ``parameters.txt``, where a line break could add another
    parameter.
@@ -255,7 +279,8 @@ Open questions
   is discussed separately; it does not block ``segment()``.
 * **Links on Windows.** Symbolic links need privileges; hard links fail across
   drives. The fallback is copying the images.
-* **More presets**, for example for 63x, once validated on real images.
+* **Values for other images**, for example for 63x, once validated on real
+  images: as documented examples or as presets.
 
 
 Implementation order
@@ -263,8 +288,7 @@ Implementation order
 
 One pull request each, with its tests:
 
-1. ``pycellid.cellid.Parameters`` and the ``yeast-bf-40x`` preset. Needs no
-   Cell-ID program.
+1. ``pycellid.cellid.Parameters``. Needs no Cell-ID program. *Done.*
 2. ``pattern`` and ``Experiment.from_folder`` with ``summary()``: finding the
    images and validating them, without running anything.
 3. Finding and checking the ``cell`` program, the working folder with

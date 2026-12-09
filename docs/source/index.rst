@@ -13,6 +13,7 @@ Welcome to PyCellID's documentation!
 
    notes/install.rst
    notes/segment.ipynb
+   notes/filters.ipynb
    notes/quickstart.ipynb
    notes/example.ipynb
    notes/license

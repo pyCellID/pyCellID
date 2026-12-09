@@ -14,6 +14,12 @@ Unreleased
   unchanged; ``save`` and ``load`` write and read the polygons and the
   priority in a small JSON file. Missing values in the columns of a polygon
   are an error: the user decides what to do with them.
+- ``Filters.plot`` draws the cells and the polygons, one plot per pair of
+  columns, with the cells kept and discarded in two colours.
+- Tutorial *From a table to the cells to study* (``notes/filters.ipynb``):
+  looking at the measurements and at the cells, drawing filters on
+  measurements of one's own, the priority, saving the filters and missing
+  values.
 
 
 Version 0.3.0

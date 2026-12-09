@@ -1,7 +1,7 @@
 Design: filtering cells with polygons (``filters``)
 ===================================================
 
-:Status: Agreed. Part 1 is being implemented: step 2 is done.
+:Status: Agreed. Part 1 is implemented (steps 2 and 3); ``explore`` is next.
 :Scope: After the segmentation: choosing the cells to keep by drawing
         polygons on plots of two measurements, as the ``shinyCell`` app of
         rcell2 does.
@@ -286,6 +286,6 @@ One pull request each, with its tests:
 1. This design document.
 2. ``PolygonFilter`` and ``Filters`` (``apply``, ``add``, ``save``,
    ``load``) in ``pycellid/filters.py``. *Done.*
-3. ``Filters.plot`` and a section of the tutorial that filters the cells of
-   the segmentation example.
+3. ``Filters.plot`` and a tutorial that cleans the table of the
+   segmentation example (``notes/filters.ipynb``). *Done.*
 4. ``explore``.

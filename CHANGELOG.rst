@@ -13,6 +13,10 @@ Unreleased
 - ``data != value`` returns the element-wise comparison, like the other
   comparisons; it raised ``ValueError``.
 - A ``CellData`` can be copied and pickled; it recursed without end.
+- ``CellData.loc`` and ``CellData.iloc`` select as in pandas and keep the
+  path to the images: rows of cells come back as a ``CellData``, a column or
+  a single value as pandas gives it. Before, they returned a plain
+  ``DataFrame``.
 - README: the *issues* badge links to the issues of the project.
 
 

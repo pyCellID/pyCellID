@@ -458,3 +458,27 @@ def test_repr_html_2(create_test_object_minimum):
         test = num_rex.split(body)[0].split(" ")[1:]
         spect_repr = num_rex.split(spect_part[i + 1])[0].split(" ")[1:]
         assert set(test) == set(spect_repr)
+
+
+def test_celldata_loc_and_iloc_keep_the_path(small):
+    for selected in (small.loc[small.a_tot > 200], small.loc[[0, 2]],
+                     small.loc[small.a_tot > 200, ["a_tot"]],
+                     small.iloc[:2], small.iloc[[0, 2], :]):
+        assert isinstance(selected, CellData)
+        assert selected._path == small._path
+    assert small.loc[small.a_tot > 200].a_tot.tolist() == [400.0, 900.0]
+    assert small.iloc[:2].a_tot.tolist() == [100.0, 400.0]
+
+
+def test_celldata_loc_and_iloc_columns_and_values(small):
+    assert isinstance(small.loc[:, "a_tot"], pd.Series)
+    assert isinstance(small.iloc[:, 0], pd.Series)
+    assert small.loc[1, "a_tot"] == 400.0
+    assert small.iloc[2, 1] == 5
+
+
+def test_celldata_loc_and_iloc_assign(small):
+    small.loc[small.a_tot > 200, "perim"] = 0
+    small.iloc[0, 0] = 1.0
+    assert small.perim.tolist() == [3, 0, 0]
+    assert small.a_tot.tolist() == [1.0, 400.0, 900.0]

@@ -174,10 +174,33 @@ class CellData(object):
 
         x[k] <=> x.__getitem__(k).
         """
-        selected = self._df[key]
+        return self._wrap(self._df[key])
+
+    def _wrap(self, selected):
+        """Keep the path to the images when a selection is a table."""
         if isinstance(selected, pd.DataFrame):
             return CellData(path=self._path, df=selected)
         return selected
+
+    @property
+    def loc(self):
+        """Select by labels, as ``DataFrame.loc`` does.
+
+        Rows of cells come back as a ``CellData``, with the same path to the
+        images (``data.loc[data.a_tot > 200]``); a column or a single value
+        comes back as pandas gives it. Assigning works as in pandas.
+        """
+        return _Indexer(self, "loc")
+
+    @property
+    def iloc(self):
+        """Select by position, as ``DataFrame.iloc`` does.
+
+        Rows of cells come back as a ``CellData``, with the same path to the
+        images (``data.iloc[:10]``); a column or a single value comes back
+        as pandas gives it. Assigning works as in pandas.
+        """
+        return _Indexer(self, "iloc")
 
     def __getattr__(self, a):
         """
@@ -245,6 +268,23 @@ class CellData(object):
     def get_dataframe(self):
         """Return a copy of the internal ``_df``."""
         return self._df.copy()
+
+
+class _Indexer:
+    """``loc`` or ``iloc`` of a ``CellData``: pandas' own, keeping the path."""
+
+    def __init__(self, data, name):
+        self._data = data
+        self._name = name
+
+    def __getitem__(self, key):
+        """Select with the indexer of the table."""
+        indexer = getattr(self._data._df, self._name)
+        return self._data._wrap(indexer[key])
+
+    def __setitem__(self, key, value):
+        """Assign with the indexer of the table."""
+        getattr(self._data._df, self._name)[key] = value
 
 
 # =============================================================================

@@ -16,6 +16,8 @@ import json
 
 import attr
 
+import matplotlib.pyplot as plt
+
 import numpy as np
 
 import pandas as pd
@@ -465,3 +467,85 @@ def test_load_invalid_values(tmp_path):
     content["filters"] = ["a_tot"]
     with pytest.raises(FilterError, match="filter 1 is not an object"):
         Filters.load(write(tmp_path, content))
+
+
+# =============================================================================
+# Drawing
+# =============================================================================
+
+
+@pytest.fixture
+def close_figures():
+    yield
+    plt.close("all")
+
+
+def test_plot_one_axes_per_pair_of_columns(table, close_figures):
+    filters = Filters(
+        [
+            polygon(LEFT),
+            polygon(RIGHT, kind="include"),
+            polygon(LEFT, x="perim", y="fft_stat"),
+        ]
+    )
+    axes = filters.plot(table)
+    assert len(axes) == 2
+    assert [(a.get_xlabel(), a.get_ylabel()) for a in axes] == [
+        ("a_tot", "fft_stat"),
+        ("perim", "fft_stat"),
+    ]
+    assert len(axes[0].patches) == 2
+    assert len(axes[1].patches) == 1
+
+
+def test_plot_draws_include_and_exclude_differently(table, close_figures):
+    filters = Filters([polygon(LEFT), polygon(RIGHT, kind="include")])
+    [axis] = filters.plot(table)
+    exclude, include = axis.patches
+    assert exclude.get_linestyle() == "--"
+    assert include.get_linestyle() == "-"
+    np.testing.assert_allclose(exclude.get_xy()[:4], LEFT)
+
+
+def test_plot_without_keep_draws_every_cell(table, close_figures):
+    [axis] = Filters([polygon(LEFT)]).plot(table)
+    [points] = axis.collections
+    assert len(points.get_offsets()) == len(table)
+    assert axis.get_legend() is None
+
+
+def test_plot_with_keep_counts_kept_and_discarded(table, close_figures):
+    filters = Filters([polygon(LEFT)])
+    [axis] = filters.plot(table, keep=filters.apply(table))
+    discarded, kept = axis.collections
+    assert len(discarded.get_offsets()) == 1
+    assert len(kept.get_offsets()) == 3
+    labels = [t.get_text() for t in axis.get_legend().get_texts()]
+    assert labels == ["discarded (1)", "kept (3)"]
+
+
+def test_plot_on_given_axes(table, close_figures):
+    _, axis = plt.subplots()
+    assert Filters([polygon(LEFT)]).plot(table, ax=axis) == [axis]
+
+    _, axes = plt.subplots(1, 2)
+    filters = Filters([polygon(LEFT), polygon(LEFT, x="perim")])
+    assert filters.plot(table, ax=axes) == list(axes)
+
+
+def test_plot_needs_one_axes_per_pair(table, close_figures):
+    _, axis = plt.subplots()
+    filters = Filters([polygon(LEFT), polygon(LEFT, x="perim")])
+    with pytest.raises(FilterError, match="2 pair.* but 1 Axes given"):
+        filters.plot(table, ax=axis)
+
+
+def test_plot_needs_polygons(table):
+    with pytest.raises(FilterError, match="no polygons to draw"):
+        Filters().plot(table)
+
+
+def test_plot_checks_the_columns(table):
+    table.loc[11, "fft_stat"] = np.nan
+    with pytest.raises(FilterError, match="missing values"):
+        Filters([polygon(LEFT)]).plot(table)

@@ -41,7 +41,11 @@ from pathlib import Path
 
 import attr
 
+import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon
 from matplotlib.path import Path as MplPath
+
+import numpy as np
 
 import pandas as pd
 
@@ -362,6 +366,84 @@ class Filters:
         else:
             keep = in_include | ~in_exclude
         return keep
+
+    def plot(self, data, keep=None, ax=None):
+        """Draw the cells and the polygons, one plot per pair of columns.
+
+        Each pair of columns used by the polygons gets its own plot: the
+        cells as points and the polygons on top, include polygons with a
+        solid green line and exclude polygons with a dashed black line.
+
+        Parameters
+        ----------
+        data : CellData or pandas.DataFrame
+            The table, with the columns of every polygon.
+        keep : pandas.Series, optional
+            The result of :meth:`apply`, or any boolean ``Series`` with the
+            index of the table. When given, the cells kept are drawn in blue
+            and those discarded in red, with their numbers in the legend.
+        ax : matplotlib.axes.Axes or sequence of Axes, optional
+            Where to draw, one ``Axes`` per pair of columns. By default a
+            new figure is made.
+
+        Returns
+        -------
+        list of matplotlib.axes.Axes
+            One per pair of columns, in the order of the polygons.
+
+        Raises
+        ------
+        FilterError
+            If there are no polygons, if ``ax`` does not have one ``Axes``
+            per pair of columns, or for the reasons of :meth:`apply`.
+        """
+        df = _frame(data)
+        pairs = list(dict.fromkeys((p.x, p.y) for p in self.polygons))
+        if not pairs:
+            raise FilterError("there are no polygons to draw")
+        _check_columns(df, [c for pair in pairs for c in pair])
+
+        if ax is None:
+            _, axes = plt.subplots(
+                1, len(pairs), figsize=(5 * len(pairs), 4.5), squeeze=False
+            )
+            axes = list(axes[0])
+        else:
+            axes = list(np.atleast_1d(ax))
+            if len(axes) != len(pairs):
+                raise FilterError(
+                    f"{len(pairs)} pair(s) of columns to draw, "
+                    f"but {len(axes)} Axes given"
+                )
+
+        for axis, (x, y) in zip(axes, pairs):
+            if keep is None:
+                axis.scatter(df[x], df[y], s=4, alpha=0.5, color="0.4")
+            else:
+                kept = keep.reindex(df.index, fill_value=False).astype(bool)
+                for mask, color, label in (
+                    (~kept, "tab:red", "discarded"),
+                    (kept, "tab:blue", "kept"),
+                ):
+                    axis.scatter(
+                        df.loc[mask, x], df.loc[mask, y], s=4, alpha=0.5,
+                        color=color, label=f"{label} ({mask.sum()})",
+                    )
+                axis.legend(loc="best", markerscale=3, framealpha=0.9)
+            for polygon in self.polygons:
+                if (polygon.x, polygon.y) != (x, y):
+                    continue
+                include = polygon.kind == "include"
+                axis.add_patch(
+                    Polygon(
+                        polygon.vertices, closed=True, fill=False,
+                        linewidth=1.5, linestyle="-" if include else "--",
+                        color="tab:green" if include else "black",
+                    )
+                )
+            axis.set_xlabel(x)
+            axis.set_ylabel(y)
+        return axes
 
     def to_dict(self):
         """Return the filters as plain values, as they are saved in a file."""

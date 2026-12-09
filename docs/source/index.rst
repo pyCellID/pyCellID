@@ -30,6 +30,7 @@ Welcome to PyCellID's documentation!
    :caption: Design:
 
    design/segment
+   design/filters
 
 
 

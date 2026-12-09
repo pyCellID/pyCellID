@@ -20,6 +20,14 @@ Unreleased
   looking at the measurements and at the cells, drawing filters on
   measurements of one's own, the priority, saving the filters and missing
   values.
+- ``pycellid.filters.explore``: a matplotlib window to look at the cells and
+  draw filters. On the left, the cells on the plot of two columns, coloured
+  as kept or discarded; on the right, a sample of the cells inside the
+  polygon being drawn, from the annotated images. Buttons add the polygon as
+  an exclude or include filter, take another sample, hide the discarded
+  cells and change the priority. It waits until the window is closed and
+  returns the filters. No new dependency; in Jupyter it needs
+  ``%matplotlib tk`` (or ``qt``).
 
 
 Version 0.3.0

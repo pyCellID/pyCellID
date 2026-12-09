@@ -23,7 +23,7 @@ pycellid.filters module
 -----------------------
 
 .. automodule:: pycellid.filters
-   :members: PolygonFilter, Filters, FilterError, KINDS, PRIORITIES
+   :members: PolygonFilter, Filters, explore, FilterError, KINDS, PRIORITIES
    :show-inheritance:
 
 pycellid.core module

@@ -41,15 +41,18 @@ from pathlib import Path
 
 import attr
 
+import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
 from matplotlib.path import Path as MplPath
+from matplotlib.widgets import Button, PolygonSelector
 
 import numpy as np
 
 import pandas as pd
 
 from .core import CellData
+from .images import array_img
 
 # =============================================================================
 # CONSTANTS
@@ -530,3 +533,315 @@ def _check_keys(content, expected, where):
         raise FilterError(f"{where}: missing {', '.join(map(repr, missing))}")
     if unknown:
         raise FilterError(f"{where}: unknown {', '.join(map(repr, unknown))}")
+
+
+# =============================================================================
+# THE WINDOW
+# =============================================================================
+
+#: Backends that cannot open a window that waits for the user: those that
+#: only write files, and those that draw inside a notebook or a browser.
+_FILE_BACKENDS = ("agg", "cairo", "pdf", "pgf", "ps", "svg", "template")
+_NOTEBOOK_BACKENDS = ("inline", "ipympl", "widget", "nbagg", "webagg")
+
+
+def _opens_a_window(backend):
+    name = backend.lower()
+    if name in _FILE_BACKENDS:
+        return False
+    return not any(part in name for part in _NOTEBOOK_BACKENDS)
+
+
+#: Colours of the cells, as in :meth:`Filters.plot`.
+_KEPT, _DISCARDED, _OTHER = "tab:blue", "tab:red", "0.75"
+
+_HELP = (
+    "Click to place the vertices of a polygon; click the first one to close "
+    "it. Drag a vertex to move it, Esc to start again."
+)
+
+
+def explore(data, x, y, *, filters=None, channel="BF", n=16, seed=None):
+    """Look at the cells and draw filters in a window.
+
+    The window shows, on the left, the cells on the plot of two columns,
+    coloured as kept or discarded by the filters, and on the right a sample
+    of the cells inside the polygon being drawn, cropped from the annotated
+    images. The buttons turn the polygon into a filter, take another sample
+    of cells, hide the discarded cells and change the priority.
+
+    The call waits until the window is closed and returns the filters: the
+    ones given and the ones drawn. The data is not changed.
+
+    Parameters
+    ----------
+    data : CellData or pandas.DataFrame
+        The table. With a ``CellData`` (as returned by
+        :func:`pycellid.cellid.read_results`) the cells are shown from its
+        annotated images; a ``DataFrame`` has no images, and only the plot
+        is shown.
+    x, y : str
+        The columns of the plot. Any numeric column, including the ones
+        created by the user.
+    filters : Filters, optional
+        Filters drawn before, on these or other columns. The cells they
+        discard because of other columns are drawn in grey.
+    channel : str
+        The image of the cells: ``"BF"`` (the default) or a fluorescence
+        channel.
+    n : int
+        How many cells to show at a time.
+    seed : int, optional
+        Seed of the random samples of cells, to see the same ones again.
+
+    Returns
+    -------
+    Filters
+        The filters given plus the ones drawn, with the priority chosen in
+        the window.
+
+    Raises
+    ------
+    RuntimeError
+        If matplotlib cannot open a window: in Jupyter, run
+        ``%matplotlib tk`` (or ``qt``) first.
+    FilterError
+        For a column that is not in the table, is not numeric, or has
+        missing values.
+
+    Examples
+    --------
+    >>> from pycellid.filters import explore
+    >>> filters = explore(data, x="a_tot", y="fft_stat")  # doctest: +SKIP
+    >>> filters = explore(data, x="el_perim", y="perim",
+    ...                   filters=filters)  # doctest: +SKIP
+    >>> filters.save("filters.json")  # doctest: +SKIP
+    """
+    backend = matplotlib.get_backend()
+    if not _opens_a_window(backend):
+        raise RuntimeError(
+            f"explore needs a window, and the matplotlib backend {backend!r} "
+            "cannot open one. In Jupyter, run %matplotlib tk (or qt) first. "
+            "In a script, Tk may be missing: on some Linux systems it is "
+            "the package python3-tk."
+        )
+    window = _Explorer(
+        data, x, y, filters=filters, channel=channel, n=n, seed=seed
+    )
+    plt.show(block=True)
+    return window.filters
+
+
+class _Explorer:
+    """The window of :func:`explore`, without the waiting.
+
+    Kept apart so it can be tested without a screen: the tests call the
+    same methods the buttons and the polygon selector call.
+    """
+
+    def __init__(self, data, x, y, *, filters=None, channel="BF", n=16,
+                 seed=None):
+        self.df = _frame(data)
+        self.path = data._path if isinstance(data, CellData) else None
+        self.x, self.y = x, y
+        self.filters = Filters() if filters is None else filters
+        if not isinstance(self.filters, Filters):
+            raise FilterError(
+                f"filters must be a Filters, not {type(filters).__name__}"
+            )
+        _check_columns(self.df, [x, y])
+        self.filters.apply(self.df)  # check the columns of the filters
+        self.channel, self.n = channel, n
+        self.rng = np.random.default_rng(seed)
+        self.hide = False
+        self.vertices = None
+        self.inside = None
+        self.sample = None
+        self._patches = []
+
+        self.figure = plt.figure(figsize=(12, 6.5))
+        grid = self.figure.add_gridspec(
+            1, 2, left=0.07, right=0.98, top=0.88, bottom=0.2, wspace=0.12
+        )
+        self.ax = self.figure.add_subplot(grid[0])
+        self.cells_ax = self.figure.add_subplot(grid[1])
+        self.cells_ax.set_axis_off()
+        self.figure.text(0.07, 0.95, _HELP, fontsize=9, color="0.3")
+
+        self.points = {
+            name: self.ax.scatter([], [], s=4, alpha=0.6, color=color)
+            for name, color in (
+                ("other", _OTHER), ("discarded", _DISCARDED), ("kept", _KEPT)
+            )
+        }
+        self.ax.set_xlabel(x)
+        self.ax.set_ylabel(y)
+
+        self.buttons = {}
+        labels = [
+            ("exclude", "Exclude", lambda event: self.add("exclude")),
+            ("include", "Include", lambda event: self.add("include")),
+            ("other", "Other cells", lambda event: self.show_cells()),
+            ("hide", "Hide discarded", lambda event: self.toggle_hide()),
+            ("priority", "", lambda event: self.toggle_priority()),
+        ]
+        for number, (name, label, action) in enumerate(labels):
+            left = 0.07 + number * 0.18
+            axis = self.figure.add_axes([left, 0.05, 0.16, 0.07])
+            button = Button(axis, label)
+            button.on_clicked(action)
+            self.buttons[name] = button
+
+        self.selector = PolygonSelector(
+            self.ax, self.on_polygon, useblit=True,
+            props={"color": "tab:orange", "linewidth": 1.5},
+        )
+        self.update()
+        self.message("Draw a polygon to see its cells.")
+
+    # -------------------------------------------------------------------------
+    # What the buttons and the selector call
+    # -------------------------------------------------------------------------
+
+    def on_polygon(self, vertices):
+        """Show the cells inside a polygon just closed or changed."""
+        self.vertices = [tuple(v) for v in vertices]
+        if len(self.vertices) < 3:
+            return
+        candidates = self.df[self.keep] if self.hide else self.df
+        inside = MplPath(self.vertices).contains_points(
+            candidates[[self.x, self.y]].to_numpy(dtype=float)
+        )
+        self.inside = candidates[inside]
+        self.show_cells()
+
+    def show_cells(self):
+        """Show a new random sample of the cells inside the polygon."""
+        if self.inside is None:
+            return self.message("Draw a polygon to see its cells.")
+        total = len(self.inside)
+        if total == 0:
+            return self.message("No cells inside the polygon.")
+        if self.path is None:
+            return self.message(
+                f"{total} cells inside the polygon.\n"
+                "Images need a CellData, as read_results returns."
+            )
+        count = min(self.n, total)
+        rows = self.rng.choice(total, size=count, replace=False)
+        sample = self.inside.iloc[rows]
+        self.sample = sample.index
+        grid = array_img(sample, self.path, channel=self.channel, n=count)
+        self.cells_ax.clear()
+        self.cells_ax.set_axis_off()
+        self.cells_ax.imshow(grid, cmap="Greys")  # as cells_image
+        self.cells_ax.set_title(
+            f"{count} of {total} cells inside the polygon ({self.channel})",
+            fontsize=10,
+        )
+        self.figure.canvas.draw_idle()
+
+    def add(self, kind):
+        """Turn the polygon drawn into a filter of the given kind."""
+        if self.vertices is None or len(self.vertices) < 3:
+            return self.message("Draw a polygon first.")
+        polygon = PolygonFilter(
+            x=self.x, y=self.y, vertices=self.vertices, kind=kind
+        )
+        self.filters = self.filters.add(polygon)
+        self.selector.clear()
+        self.vertices = None
+        self.inside = None
+        self.update()
+        self.message(f"{kind.capitalize()} filter added.")
+
+    def toggle_hide(self):
+        """Hide or show the discarded cells, rescaling the axes."""
+        self.hide = not self.hide
+        self.update()
+
+    def toggle_priority(self):
+        """Change which kind of polygon wins where they overlap."""
+        other = "include" if self.filters.priority == "exclude" else "exclude"
+        self.filters = attr.evolve(self.filters, priority=other)
+        self.update()
+
+    # -------------------------------------------------------------------------
+    # Drawing
+    # -------------------------------------------------------------------------
+
+    def message(self, text):
+        """Write a message where the cells are shown."""
+        self.cells_ax.clear()
+        self.cells_ax.set_axis_off()
+        self.cells_ax.text(
+            0.5, 0.5, text, ha="center", va="center", color="0.3",
+            transform=self.cells_ax.transAxes,
+        )
+        self.figure.canvas.draw_idle()
+
+    def update(self):
+        """Colour the cells and draw the polygons of these columns."""
+        keep = self.filters.apply(self.df)
+        others = Filters(
+            [p for p in self.filters if (p.x, p.y) != (self.x, self.y)],
+            priority=self.filters.priority,
+        ).apply(self.df)
+        self.keep = keep
+        groups = {
+            "kept": keep,
+            "discarded": ~keep & others,
+            "other": ~keep & ~others,
+        }
+        if self.hide:
+            groups["discarded"] = groups["other"] = keep & False
+        labels = {
+            "kept": "kept",
+            "discarded": "discarded",
+            "other": "discarded by filters on other columns",
+        }
+        for name, mask in groups.items():
+            points = self.df.loc[mask, [self.x, self.y]].to_numpy(dtype=float)
+            self.points[name].set_offsets(
+                points if len(points) else np.empty((0, 2))
+            )
+            self.points[name].set_label(f"{labels[name]} ({mask.sum()})")
+
+        for patch in self._patches:
+            patch.remove()
+        self._patches = []
+        for polygon in self.filters:
+            if (polygon.x, polygon.y) != (self.x, self.y):
+                continue
+            include = polygon.kind == "include"
+            self._patches.append(self.ax.add_patch(Polygon(
+                polygon.vertices, closed=True, fill=False, linewidth=1.5,
+                linestyle="-" if include else "--",
+                color="tab:green" if include else "black",
+            )))
+
+        shown = self.df.loc[keep] if self.hide else self.df
+        self._rescale(shown)
+        handles = [p for n, p in self.points.items() if groups[n].any()]
+        if handles:
+            self.ax.legend(handles=handles[::-1], loc="best", markerscale=3,
+                           framealpha=0.9, fontsize=9)
+        self.ax.set_title(
+            f"{keep.sum()} of {len(keep)} cells kept", fontsize=10
+        )
+        self.buttons["hide"].label.set_text(
+            "Show discarded" if self.hide else "Hide discarded"
+        )
+        self.buttons["priority"].label.set_text(
+            f"Priority: {self.filters.priority}"
+        )
+        self.figure.canvas.draw_idle()
+
+    def _rescale(self, shown):
+        if shown.empty:
+            return
+        for column, set_limits in ((self.x, self.ax.set_xlim),
+                                   (self.y, self.ax.set_ylim)):
+            low, high = shown[column].min(), shown[column].max()
+            margin = 0.05 * (high - low) or 1.0
+            set_limits(low - margin, high + margin)

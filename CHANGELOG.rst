@@ -2,8 +2,13 @@ PyCellID Changelog
 ===================
 
 
-Unreleased
-----------
+Version 0.5.0
+-------------
+
+``CellData`` behaves more like the pandas table it holds, and keeps the path
+to the images wherever a selection of cells is made. One change can affect
+existing code: a single column, ``data["a_tot"]``, is now a pandas
+``Series`` (as ``data.a_tot`` already was), not a ``CellData``.
 
 - ``CellData`` indexing returns a ``CellData`` only for tables:
   ``data[keep]`` and ``data[["a_tot", "perim"]]`` keep the path to the

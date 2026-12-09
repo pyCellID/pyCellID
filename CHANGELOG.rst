@@ -2,8 +2,14 @@ PyCellID Changelog
 ===================
 
 
-Unreleased
-----------
+Version 0.4.0
+-------------
+
+Cleaning the table: pyCellID now chooses the cells to study with polygons
+drawn on plots of two measurements, as the ``shinyCell`` app of rcell2 does.
+The filters are data: they are applied to a table without changing it,
+saved in a small JSON file and applied again to other experiments.
+``explore`` opens a window to draw them while looking at the cells.
 
 - Design document for filtering cells with polygons
   (``docs/source/design/filters.rst``).

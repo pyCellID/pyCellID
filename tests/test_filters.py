@@ -13,6 +13,7 @@
 """Tests of pycellid.filters: polygons that keep or discard cells."""
 
 import json
+from pathlib import Path
 
 import attr
 
@@ -549,3 +550,283 @@ def test_plot_checks_the_columns(table):
     table.loc[11, "fft_stat"] = np.nan
     with pytest.raises(FilterError, match="missing values"):
         Filters([polygon(LEFT)]).plot(table)
+
+
+# =============================================================================
+# The window
+# =============================================================================
+
+from matplotlib.backend_bases import MouseEvent  # noqa: E402
+
+from pycellid import filters as filters_module  # noqa: E402
+from pycellid.filters import _Explorer, _opens_a_window, explore  # noqa: E402
+
+SAMPLES = Path(__file__).parent.parent / "samples_cellid"
+
+
+@pytest.fixture(scope="module")
+def cells():
+    """The sample experiment, with its annotated images."""
+    return CellData.from_csv(str(SAMPLES))
+
+
+@pytest.fixture
+def window(cells):
+    window = _Explorer(cells, "a_tot", "fft_stat", seed=1)
+    window.figure.canvas.draw()
+    yield window
+    plt.close("all")
+
+
+def click(axis, xy):
+    """Move to a point of an Axes, in data units, and click."""
+    for name in ("motion_notify_event", "button_press_event",
+                 "button_release_event"):
+        MouseEvent._from_ax_coords(name, axis, xy, 1)._process()
+
+
+def draw(window, vertices):
+    """Draw a polygon with the mouse, closing it on the first vertex."""
+    for vertex in list(vertices) + [vertices[0]]:
+        click(window.ax, vertex)
+
+
+def press(window, name):
+    click(window.buttons[name].ax, (0.5, 0.5))
+
+
+def box(window, x=(0.1, 0.5), y=(0.1, 0.5)):
+    """A rectangle between quantiles of the columns of the window."""
+    df = window.df
+    x0, x1 = df[window.x].quantile(list(x))
+    y0, y1 = df[window.y].quantile(list(y))
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def message(window):
+    return " ".join(t.get_text() for t in window.cells_ax.texts)
+
+
+@pytest.mark.parametrize(
+    "backend, expected",
+    [
+        ("TkAgg", True),
+        ("QtAgg", True),
+        ("MacOSX", True),
+        ("Agg", False),
+        ("pdf", False),
+        ("module://matplotlib_inline.backend_inline", False),
+        ("module://ipympl.backend_nbagg", False),
+        ("widget", False),
+        ("WebAgg", False),
+    ],
+)
+def test_opens_a_window(backend, expected):
+    assert _opens_a_window(backend) is expected
+
+
+def test_explore_needs_a_window(cells, monkeypatch):
+    monkeypatch.setattr(filters_module.matplotlib, "get_backend",
+                        lambda: "module://matplotlib_inline.backend_inline")
+    with pytest.raises(RuntimeError, match="%matplotlib tk"):
+        explore(cells, "a_tot", "fft_stat")
+
+
+def test_explore_waits_and_returns_the_filters(cells, monkeypatch):
+    given = Filters([polygon(LEFT)], priority="include")
+    shown = []
+    monkeypatch.setattr(filters_module.matplotlib, "get_backend",
+                        lambda: "TkAgg")
+    monkeypatch.setattr(filters_module.plt, "show",
+                        lambda block: shown.append(block))
+    try:
+        result = explore(cells, "a_tot", "fft_stat", filters=given)
+    finally:
+        plt.close("all")
+    assert shown == [True]
+    assert result == given
+
+
+def test_window_starts_with_every_cell_kept(window, cells):
+    kept = window.points["kept"].get_offsets()
+    assert len(kept) == len(cells)
+    assert window.ax.get_title() == f"{len(cells)} of {len(cells)} cells kept"
+    assert "Draw a polygon" in message(window)
+    assert window.buttons["priority"].label.get_text() == "Priority: exclude"
+
+
+def test_drawing_a_polygon_shows_its_cells(window):
+    vertices = box(window)
+    draw(window, vertices)
+    np.testing.assert_allclose(window.vertices, vertices)
+    inside = PolygonFilter(x="a_tot", y="fft_stat", vertices=vertices)
+    assert len(window.inside) == inside.contains(window.df).sum()
+    assert len(window.sample) == 16
+    assert set(window.sample) <= set(window.inside.index)
+    assert window.cells_ax.images
+    title = window.cells_ax.get_title()
+    assert title == f"16 of {len(window.inside)} cells inside the polygon (BF)"
+
+
+def test_other_cells_takes_another_sample(window):
+    draw(window, box(window))
+    first = list(window.sample)
+    press(window, "other")
+    assert list(window.sample) != first
+    assert set(window.sample) <= set(window.inside.index)
+
+
+def test_the_seed_repeats_the_sample(cells):
+    samples = []
+    for _ in range(2):
+        window = _Explorer(cells, "a_tot", "fft_stat", seed=7)
+        window.figure.canvas.draw()
+        draw(window, box(window))
+        samples.append(list(window.sample))
+        plt.close(window.figure)
+    assert samples[0] == samples[1]
+
+
+def test_fewer_cells_than_n(window):
+    draw(window, box(window, x=(0.0, 1.0), y=(0.9995, 1.0)))
+    total = len(window.inside)
+    assert 0 < total < 16
+    assert len(window.sample) == total
+
+
+def test_polygon_without_cells(window):
+    x0, x1 = window.ax.get_xlim()
+    y0, y1 = window.ax.get_ylim()
+    corner = [(x1 - (x1 - x0) * f, y1 - (y1 - y0) * g)
+              for f, g in ((0.02, 0.02), (0.01, 0.02), (0.01, 0.01))]
+    draw(window, corner)
+    assert len(window.inside) == 0
+    assert message(window) == "No cells inside the polygon."
+
+
+def test_exclude_adds_a_filter(window, cells):
+    vertices = box(window)
+    draw(window, vertices)
+    press(window, "exclude")
+    assert len(window.filters) == 1
+    [added] = window.filters
+    assert added.kind == "exclude"
+    assert (added.x, added.y) == ("a_tot", "fft_stat")
+    np.testing.assert_allclose(added.vertices, vertices)
+
+    keep = window.filters.apply(cells)
+    assert len(window.points["kept"].get_offsets()) == keep.sum()
+    assert len(window.points["discarded"].get_offsets()) == (~keep).sum()
+    assert len(window._patches) == 1
+    assert window._patches[0].get_linestyle() == "--"
+    assert window.vertices is None
+    assert message(window) == "Exclude filter added."
+
+
+def test_include_adds_a_filter(window):
+    draw(window, box(window))
+    press(window, "include")
+    [added] = window.filters
+    assert added.kind == "include"
+    assert window._patches[0].get_linestyle() == "-"
+
+
+def test_filters_add_up(window):
+    draw(window, box(window, x=(0.0, 0.2)))
+    press(window, "exclude")
+    draw(window, box(window, x=(0.6, 0.9)))
+    press(window, "exclude")
+    assert len(window.filters) == 2
+    assert len(window._patches) == 2
+
+
+def test_a_filter_needs_a_polygon(window):
+    press(window, "exclude")
+    assert len(window.filters) == 0
+    assert message(window) == "Draw a polygon first."
+
+
+def test_hide_discarded_rescales_to_the_cells_kept(window):
+    draw(window, box(window, x=(0.9, 1.0), y=(0.0, 1.0)))
+    press(window, "exclude")
+    before = window.ax.get_xlim()
+    press(window, "hide")
+    assert len(window.points["discarded"].get_offsets()) == 0
+    assert window.ax.get_xlim()[1] < before[1]
+    assert window.buttons["hide"].label.get_text() == "Show discarded"
+    press(window, "hide")
+    assert window.ax.get_xlim() == before
+
+
+def test_cells_shown_are_only_the_kept_ones_when_hidden(window):
+    vertices = box(window, x=(0.0, 0.5))
+    draw(window, vertices)
+    press(window, "exclude")
+    press(window, "hide")
+    draw(window, box(window, x=(0.0, 0.9)))
+    assert window.keep[window.inside.index].all()
+
+
+def test_priority_button(window):
+    press(window, "priority")
+    assert window.filters.priority == "include"
+    assert window.buttons["priority"].label.get_text() == "Priority: include"
+    press(window, "priority")
+    assert window.filters.priority == "exclude"
+
+
+def test_filters_on_other_columns_are_grey(cells):
+    other = PolygonFilter(
+        x="a_tot", y="perim", kind="exclude",
+        vertices=[(0, 0), (300, 0), (300, 1000), (0, 1000)],
+    )
+    window = _Explorer(cells, "a_tot", "fft_stat", filters=Filters([other]))
+    try:
+        grey = window.points["other"]
+        assert len(grey.get_offsets()) == other.contains(cells).sum()
+        assert len(window.points["discarded"].get_offsets()) == 0
+        assert grey.get_label().startswith("discarded by filters on other")
+        assert window._patches == []
+    finally:
+        plt.close(window.figure)
+
+
+def test_a_dataframe_has_no_images(cells):
+    window = _Explorer(cells.get_dataframe(), "a_tot", "fft_stat")
+    try:
+        window.figure.canvas.draw()
+        draw(window, box(window))
+        assert "Images need a CellData" in message(window)
+        assert window.sample is None
+    finally:
+        plt.close(window.figure)
+
+
+def test_window_checks_its_arguments(cells):
+    with pytest.raises(FilterError, match="'area' not in the table"):
+        _Explorer(cells, "area", "fft_stat")
+    with pytest.raises(FilterError, match="filters must be a Filters"):
+        _Explorer(cells, "a_tot", "fft_stat", filters=[polygon(LEFT)])
+    plt.close("all")
+
+
+def test_other_cells_before_drawing(window):
+    press(window, "other")
+    assert "Draw a polygon" in message(window)
+
+
+def test_an_open_polygon_is_ignored(window):
+    window.on_polygon([(0, 0), (1, 1)])
+    assert window.inside is None
+
+
+def test_hide_when_every_cell_is_discarded(window):
+    draw(window, box(window, x=(0.0, 1.0), y=(0.0, 1.0)))
+    x0, x1 = window.ax.get_xlim()
+    y0, y1 = window.ax.get_ylim()
+    window.vertices = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    press(window, "exclude")
+    assert window.keep.sum() == 0
+    limits = window.ax.get_xlim()
+    press(window, "hide")
+    assert window.ax.get_xlim() == limits

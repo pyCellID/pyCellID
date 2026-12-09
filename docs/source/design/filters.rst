@@ -1,7 +1,7 @@
 Design: filtering cells with polygons (``filters``)
 ===================================================
 
-:Status: Agreed. Part 1 is implemented (steps 2 and 3); ``explore`` is next.
+:Status: Implemented: parts 1 and 2.
 :Scope: After the segmentation: choosing the cells to keep by drawing
         polygons on plots of two measurements, as the ``shinyCell`` app of
         rcell2 does.
@@ -246,9 +246,14 @@ in all of them without a browser:
 * From a script, IPython or Spyder, the window opens with the usual backend
   (Tk comes with Python; on some Linux systems the package ``python3-tk``
   must be installed).
-* From Jupyter, ``%matplotlib tk`` opens the same window, separate from the
-  notebook. ``%matplotlib widget`` (the optional ``ipympl``) shows it inside
-  the notebook.
+* From Jupyter, ``%matplotlib tk`` (or ``qt``) opens the same window,
+  separate from the notebook.
+* ``explore`` waits until the window is closed (``plt.show(block=True)``),
+  so it can return the filters. Backends that draw inside a notebook
+  (``inline``, ``ipympl``) cannot wait, so ``explore`` stops with an error
+  that says what to run instead. Showing the window inside a notebook would
+  need another form of the function, returning an object to read later; it
+  is left out until it is needed.
 
 Discarded alternatives: plotly with ``ipywidgets`` and Shiny for Python both
 need a browser and new dependencies.
@@ -288,4 +293,4 @@ One pull request each, with its tests:
    ``load``) in ``pycellid/filters.py``. *Done.*
 3. ``Filters.plot`` and a tutorial that cleans the table of the
    segmentation example (``notes/filters.ipynb``). *Done.*
-4. ``explore``.
+4. ``explore``. *Done.*

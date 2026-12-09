@@ -2,8 +2,13 @@ PyCellID Changelog
 ===================
 
 
-Unreleased
-----------
+Version 0.3.0
+-------------
+
+Segmentation from Python: pyCellID now finds and checks the images of an
+experiment, runs Cell-ID 1.5.0 on them and reads the results into a
+``CellData`` (``pycellid.segment``). Cell-ID is installed apart; reading
+existing tables with ``CellData.from_csv`` does not need it.
 
 - Design document for running a segmentation from Python
   (``docs/source/design/segment.rst``).

@@ -1,4 +1,4 @@
-![logo](https://raw.githubusercontent.com/pyCellID/pyCellID/clementejose/docs/logo/PycellID_logo.jpg)
+![logo](https://raw.githubusercontent.com/pyCellID/pyCellID/main/docs/logo/PycellID_logo.jpg)
 
 # PyCellID
 
@@ -29,11 +29,21 @@ data = pycellid.segment("experiment/", channels=["YFP", "CFP"])
 
 Cell-ID 1.5.0 is installed apart ([how to build it](https://cellid.readthedocs.io/en/latest/user/tutorial.html)); reading tables that Cell-ID or rcell2 already wrote does not need it.
 
+Since version 0.4.0, the table can be cleaned with polygons drawn on plots of two measurements, while looking at the cells inside them. The filters are saved and applied again, to this experiment or to others:
+
+```python
+from pycellid.filters import explore
+
+filters = explore(data, x="a_tot", y="fft_stat")   # opens a window
+cells = data[filters.apply(data)]
+filters.save("filters.json")
+```
+
 ## Requirements
 
 Python 3.11+
 
-## Dependecies for this project.
+## Dependencies
 
 - [attrs(>=22.2)](https://www.attrs.org/en/stable/) for building the backend.
 - [matplotlib(>=3.7)](https://matplotlib.org/) for plots management
@@ -89,6 +99,7 @@ the [issue tracker](https://github.com/pyCellID/pyCellID/issues).
 
 - [Documentation](https://pycellid.readthedocs.io)
 - [Tutorial: from images to a table](https://pycellid.readthedocs.io/en/latest/notes/segment.html)
+- [Tutorial: from a table to the cells to study](https://pycellid.readthedocs.io/en/latest/notes/filters.html)
 - [Example Application](https://github.com/pyCellID/pyCellID/blob/main/docs/source/notes/example.ipynb)
 - [PyPI Releases](https://pypi.org/project/PyCellID/)
 - [Changelog](https://github.com/pyCellID/pyCellID/blob/main/CHANGELOG.rst)

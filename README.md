@@ -19,7 +19,15 @@ Microscopy-based cytometry provides a powerful means to study cells with high th
 
 Here, we present a set of tools that facilitate inspection and analysis of fluorescence microscopy images based on their segmentation data. 
 
-We hope to integrate tools for image segmentation in future releases. In that way we would be able to contribute to completing the routine from data sampling to already analyzed samples.
+Since version 0.3.0, pyCellID also segments the images: it finds and checks them, runs [Cell-ID](https://cellid.readthedocs.io) on every position and reads the measurements into a table, from the microscope folder to the analysis in a single call:
+
+```python
+import pycellid
+
+data = pycellid.segment("experiment/", channels=["YFP", "CFP"])
+```
+
+Cell-ID 1.5.0 is installed apart ([how to build it](https://cellid.readthedocs.io/en/latest/user/tutorial.html)); reading tables that Cell-ID or rcell2 already wrote does not need it.
 
 ## Requirements
 
@@ -31,6 +39,9 @@ Python 3.11+
 - [matplotlib(>=3.7)](https://matplotlib.org/) for plots management
 - [pandas(>=2.0)](https://pandas.pydata.org/) for panel and dashboard management.
 - [numpy(>=1.24)](https://numpy.org/) for numerical management.
+- [pillow(>=9.1)](https://python-pillow.org/) for reading the images.
+
+To segment images, the program `cell` of [Cell-ID](https://cellid.readthedocs.io) 1.5.0, found in the `PATH` or through the environment variable `CELLID_BIN`.
 
 ## Installation
 
@@ -77,14 +88,15 @@ the [issue tracker](https://github.com/pyCellID/pyCellID/issues).
 ## Links
 
 - [Documentation](https://pycellid.readthedocs.io)
-- [Example Application](https://github.com/pyCellID/pyCellID/blob/main/docs/source/notes/examples.ipynb)
+- [Tutorial: from images to a table](https://pycellid.readthedocs.io/en/latest/notes/segment.html)
+- [Example Application](https://github.com/pyCellID/pyCellID/blob/main/docs/source/notes/example.ipynb)
 - [PyPI Releases](https://pypi.org/project/PyCellID/)
 - [Changelog](https://github.com/pyCellID/pyCellID/blob/main/CHANGELOG.rst)
 
 
 ## Credits
 
-We propose using the open source software Cell-ID for the image segmentation task. We plan to integrate it into our code in the future.
+Images are segmented with the open source software Cell-ID, whose code and documentation are maintained at [pyCellID/cellid](https://github.com/pyCellID/cellid) ([documentation](https://cellid.readthedocs.io)).
 
 The cellID developers ([1](https://www.nature.com/articles/nmeth1008))([2](http://dx.doi.org/10.1002/0471142727.mb1418s100)).
 

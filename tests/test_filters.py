@@ -847,7 +847,7 @@ def test_default_columns_are_x_y_and_the_shape_ones(window):
 
 
 def test_columns_of_ones_own(cells):
-    cells = CellData(path=cells._path, df=cells.get_dataframe())
+    cells = CellData(path=cells.path, df=cells.get_dataframe())
     cells["roughness"] = cells.perim / cells.maj_axis
     window = _Explorer(cells, "a_tot", "roughness", columns=["perim"])
     try:

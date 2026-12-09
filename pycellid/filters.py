@@ -672,7 +672,7 @@ class _Explorer:
     def __init__(self, data, x, y, *, filters=None, columns=None,
                  channel="BF", n=16, seed=None):
         self.df = _frame(data)
-        self.path = data._path if isinstance(data, CellData) else None
+        self.path = data.path if isinstance(data, CellData) else None
         self.filters = Filters() if filters is None else filters
         if not isinstance(self.filters, Filters):
             raise FilterError(

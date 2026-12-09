@@ -206,7 +206,7 @@ def test_celldata_tables_keep_the_path(small):
     for selected in (small[["a_tot", "perim"]], small[small.a_tot > 200],
                      small[small["a_tot"] > 200]):
         assert isinstance(selected, CellData)
-        assert selected._path == small._path
+        assert selected.path == small.path
     assert len(small[small["a_tot"] > 200]) == 2
 
 
@@ -221,7 +221,7 @@ def test_celldata_copy_and_pickle(small):
                   pickle.loads(pickle.dumps(small))):
         pd.testing.assert_frame_equal(again.get_dataframe(),
                                       small.get_dataframe())
-        assert again._path == small._path
+        assert again.path == small.path
 
 
 def test_celldata_private_names_are_not_looked_up_in_the_table(small):
@@ -465,7 +465,7 @@ def test_celldata_loc_and_iloc_keep_the_path(small):
                      small.loc[small.a_tot > 200, ["a_tot"]],
                      small.iloc[:2], small.iloc[[0, 2], :]):
         assert isinstance(selected, CellData)
-        assert selected._path == small._path
+        assert selected.path == small.path
     assert small.loc[small.a_tot > 200].a_tot.tolist() == [400.0, 900.0]
     assert small.iloc[:2].a_tot.tolist() == [100.0, 400.0]
 
@@ -482,3 +482,40 @@ def test_celldata_loc_and_iloc_assign(small):
     small.iloc[0, 0] = 1.0
     assert small.perim.tolist() == [3, 0, 0]
     assert small.a_tot.tolist() == [1.0, 400.0, 900.0]
+
+
+def test_celldata_path(small, tmp_path):
+    assert small.path == str(tmp_path)
+    again = CellData(path=small.path, df=small.get_dataframe().head(1))
+    assert len(again) == 1
+
+
+def test_celldata_pipe(small):
+    cells = small.pipe(lambda df: df[df.a_tot > 200])
+    assert isinstance(cells, CellData)
+    assert cells.path == small.path
+    assert len(cells) == 2
+
+    cells = small.pipe(pd.DataFrame.query, "a_tot > 500")
+    assert isinstance(cells, CellData)
+    assert cells.a_tot.tolist() == [900.0]
+
+    def double(df, column, factor=2):
+        return df[column] * factor
+
+    result = small.pipe(double, "perim", factor=10)
+    assert isinstance(result, pd.Series)
+    assert result.tolist() == [30, 40, 50]
+    assert small.pipe(len) == 3
+
+
+def test_celldata_dropna(small):
+    small["fft_stat"] = [0.1, np.nan, 0.3]
+    cells = small.dropna(subset=["fft_stat"])
+    assert isinstance(cells, CellData)
+    assert cells.path == small.path
+    assert cells.a_tot.tolist() == [100.0, 900.0]
+    assert len(small) == 3
+
+    assert small.dropna(subset=["fft_stat"], inplace=True) is None
+    assert len(small) == 2

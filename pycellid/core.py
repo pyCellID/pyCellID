@@ -91,6 +91,16 @@ class CellData(object):
         return cls(path=path, df=merge_tables(path, **kwargs))
 
     @property
+    def path(self):
+        """The folder of the images of the cells.
+
+        It is all a ``CellData`` adds to its table: a table of one's own
+        becomes a ``CellData`` again with ``CellData(path=data.path,
+        df=table)``.
+        """
+        return self._path
+
+    @property
     def plot(self):
         """
         Represent set of ``cells_image`` or numerical data.
@@ -179,8 +189,32 @@ class CellData(object):
     def _wrap(self, selected):
         """Keep the path to the images when a selection is a table."""
         if isinstance(selected, pd.DataFrame):
-            return CellData(path=self._path, df=selected)
+            return CellData(path=self.path, df=selected)
         return selected
+
+    def pipe(self, func, *args, **kwargs):
+        """Apply a function to the table, as ``DataFrame.pipe`` does.
+
+        ``func`` receives the ``DataFrame`` (and ``args`` and ``kwargs``), so
+        any operation of pandas, or one's own, can be used. A table comes
+        back as a ``CellData``, with the same path to the images; anything
+        else comes back as ``func`` returns it.
+
+        Examples
+        --------
+        >>> cells = data.pipe(lambda df: df.dropna(subset=["fft_stat"]))
+        >>> cells = data.pipe(pd.DataFrame.query, "a_tot > 200")
+        """
+        return self._wrap(self._df.pipe(func, *args, **kwargs))
+
+    def dropna(self, *args, **kwargs):
+        """Remove missing values, as ``DataFrame.dropna`` does.
+
+        The cells left come back as a ``CellData``, with the same path to
+        the images: ``data.dropna(subset=["fft_stat"])``. With
+        ``inplace=True`` the table is changed and nothing is returned.
+        """
+        return self._wrap(self._df.dropna(*args, **kwargs))
 
     @property
     def loc(self):
@@ -378,7 +412,7 @@ class CellsPloter:
 
         imshow_kws.setdefault("cmap", "Greys")
 
-        arr_c = img.array_img(data=data_c, path=data_c._path, **array_img_kws)
+        arr_c = img.array_img(data=data_c, path=data_c.path, **array_img_kws)
 
         ax.imshow(arr_c, **imshow_kws)
         ax.axis("off")
@@ -450,7 +484,7 @@ class CellsPloter:
                 message = "not match ucid and t_frame. See picture!"
                 warnings.warn(message)
 
-            identifier = img.img_name(data_c._path, **identifier)
+            identifier = img.img_name(data_c.path, **identifier)
 
         else:
             x, y, r = int(1392 / 2), int(1040 / 2), int(1040 / 2)

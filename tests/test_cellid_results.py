@@ -198,7 +198,7 @@ def test_read_results_joins_the_positions(tmp_path, two_positions):
                                      tmp_path / "results", cellid=program)
     data = read_results(tmp_path / "results")
     assert isinstance(data, CellData)
-    assert data._path == tmp_path / "results" / "annotated"
+    assert data.path == tmp_path / "results" / "annotated"
     table = data.get_dataframe()
     assert sorted(table["pos"].unique()) == [1, 2]
     assert len(table) == 8

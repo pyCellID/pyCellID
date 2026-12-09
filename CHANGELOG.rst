@@ -17,6 +17,13 @@ Unreleased
   path to the images: rows of cells come back as a ``CellData``, a column or
   a single value as pandas gives it. Before, they returned a plain
   ``DataFrame``.
+- ``CellData.pipe`` applies any function of pandas, or one's own, to the
+  table and returns a ``CellData`` with the same path to the images when
+  the result is a table: ``data.pipe(pd.DataFrame.query, "a_tot > 200")``.
+  ``CellData.path`` is the folder of the images, so a table of one's own
+  becomes a ``CellData`` again with ``CellData(path=data.path, df=table)``.
+- ``CellData.dropna`` keeps the path to the images:
+  ``data.dropna(subset=["fft_stat"])``.
 - README: the *issues* badge links to the issues of the project.
 
 

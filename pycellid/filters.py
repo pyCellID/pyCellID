@@ -45,7 +45,13 @@ import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
 from matplotlib.path import Path as MplPath
-from matplotlib.widgets import Button, PolygonSelector
+from matplotlib.widgets import (
+    Button,
+    PolygonSelector,
+    RadioButtons,
+    RangeSlider,
+    TextBox,
+)
 
 import numpy as np
 
@@ -555,20 +561,30 @@ def _opens_a_window(backend):
 #: Colours of the cells, as in :meth:`Filters.plot`.
 _KEPT, _DISCARDED, _OTHER = "tab:blue", "tab:red", "0.75"
 
+#: Columns offered for the axes when ``columns`` is not given, besides ``x``
+#: and ``y``: the measurements of shape that are in the table.
+SHAPE_COLUMNS = ("a_tot", "num_pix", "fft_stat", "perim", "maj_axis",
+                 "min_axis")
+
 _HELP = (
     "Click to place the vertices of a polygon; click the first one to close "
     "it. Drag a vertex to move it, Esc to start again."
 )
 
 
-def explore(data, x, y, *, filters=None, channel="BF", n=16, seed=None):
+def explore(data, x, y, *, filters=None, columns=None, channel="BF", n=16,
+            seed=None):
     """Look at the cells and draw filters in a window.
 
-    The window shows, on the left, the cells on the plot of two columns,
+    The window shows, in the middle, the cells on the plot of two columns,
     coloured as kept or discarded by the filters, and on the right a sample
     of the cells inside the polygon being drawn, cropped from the annotated
-    images. The buttons turn the polygon into a filter, take another sample
-    of cells, hide the discarded cells and change the priority.
+    images. On the left, the columns of the axes, the channel of the images
+    and the number of cells can be changed; under the cells, their levels of
+    grey (brightness and contrast). The buttons turn the polygon into a
+    filter, take another sample of cells, hide the discarded cells and
+    change the priority. Several filters, on several pairs of columns, can
+    be drawn before closing the window.
 
     The call waits until the window is closed and returns the filters: the
     ones given and the ones drawn. The data is not changed.
@@ -581,16 +597,21 @@ def explore(data, x, y, *, filters=None, channel="BF", n=16, seed=None):
         annotated images; a ``DataFrame`` has no images, and only the plot
         is shown.
     x, y : str
-        The columns of the plot. Any numeric column, including the ones
-        created by the user.
+        The columns of the plot when the window opens. Any numeric column,
+        including the ones created by the user.
     filters : Filters, optional
         Filters drawn before, on these or other columns. The cells they
         discard because of other columns are drawn in grey.
+    columns : sequence of str, optional
+        The columns offered for the axes. By default ``x``, ``y`` and the
+        measurements of shape in the table (:data:`SHAPE_COLUMNS`); pass the
+        columns created by the user here to choose them in the window.
     channel : str
-        The image of the cells: ``"BF"`` (the default) or a fluorescence
-        channel.
+        The image of the cells when the window opens: ``"BF"`` (the
+        default) or a fluorescence channel. The window offers ``BF`` and
+        the channels with a ``f_tot_*`` column.
     n : int
-        How many cells to show at a time.
+        How many cells to show at a time; it can be changed in the window.
     seed : int, optional
         Seed of the random samples of cells, to see the same ones again.
 
@@ -606,15 +627,16 @@ def explore(data, x, y, *, filters=None, channel="BF", n=16, seed=None):
         If matplotlib cannot open a window: in Jupyter, run
         ``%matplotlib tk`` (or ``qt``) first.
     FilterError
-        For a column that is not in the table, is not numeric, or has
-        missing values.
+        For a column that is not in the table or is not numeric, or for
+        missing values in ``x`` or ``y``.
 
     Examples
     --------
     >>> from pycellid.filters import explore
     >>> filters = explore(data, x="a_tot", y="fft_stat")  # doctest: +SKIP
-    >>> filters = explore(data, x="el_perim", y="perim",
-    ...                   filters=filters)  # doctest: +SKIP
+    >>> filters = explore(data, x="el_perim", y="perim", filters=filters,
+    ...                   columns=["el_perim", "perim", "a_tot"],
+    ...                   )  # doctest: +SKIP
     >>> filters.save("filters.json")  # doctest: +SKIP
     """
     backend = matplotlib.get_backend()
@@ -626,47 +648,71 @@ def explore(data, x, y, *, filters=None, channel="BF", n=16, seed=None):
             "the package python3-tk."
         )
     window = _Explorer(
-        data, x, y, filters=filters, channel=channel, n=n, seed=seed
+        data, x, y, filters=filters, columns=columns, channel=channel, n=n,
+        seed=seed,
     )
     plt.show(block=True)
     return window.filters
+
+
+def _channels(df, channel):
+    """BF and the channels with a total fluorescence column."""
+    found = [c[len("f_tot_"):].upper() for c in df.columns
+             if c.startswith("f_tot_") and "_" not in c[len("f_tot_"):]]
+    return list(dict.fromkeys(["BF", *found, channel]))
 
 
 class _Explorer:
     """The window of :func:`explore`, without the waiting.
 
     Kept apart so it can be tested without a screen: the tests call the
-    same methods the buttons and the polygon selector call.
+    same methods the widgets call.
     """
 
-    def __init__(self, data, x, y, *, filters=None, channel="BF", n=16,
-                 seed=None):
+    def __init__(self, data, x, y, *, filters=None, columns=None,
+                 channel="BF", n=16, seed=None):
         self.df = _frame(data)
         self.path = data._path if isinstance(data, CellData) else None
-        self.x, self.y = x, y
         self.filters = Filters() if filters is None else filters
         if not isinstance(self.filters, Filters):
             raise FilterError(
                 f"filters must be a Filters, not {type(filters).__name__}"
             )
+        if columns is None:
+            columns = [c for c in SHAPE_COLUMNS if c in self.df.columns]
+        self.columns = list(dict.fromkeys([x, y, *columns]))
         _check_columns(self.df, [x, y])
+        unknown = [c for c in self.columns if c not in self.df.columns]
+        if unknown:
+            _check_columns(self.df, unknown)
+        for column in self.columns:
+            if not pd.api.types.is_numeric_dtype(self.df[column]):
+                raise FilterError(f"column {column!r} is not numeric")
         self.filters.apply(self.df)  # check the columns of the filters
-        self.channel, self.n = channel, n
+        if isinstance(n, bool) or not isinstance(n, numbers.Integral) \
+                or n < 1:
+            raise FilterError(f"n must be a positive integer, not {n!r}")
+
+        self.x, self.y = x, y
+        self.channel, self.n = channel, int(n)
+        self.channels = _channels(self.df, channel)
         self.rng = np.random.default_rng(seed)
         self.hide = False
         self.vertices = None
         self.inside = None
         self.sample = None
+        self.levels = (0.0, 1.0)
+        self._image = None
         self._patches = []
 
-        self.figure = plt.figure(figsize=(12, 6.5))
+        self.figure = plt.figure(figsize=(14, 7.5))
         grid = self.figure.add_gridspec(
-            1, 2, left=0.07, right=0.98, top=0.88, bottom=0.2, wspace=0.12
+            1, 2, left=0.24, right=0.99, top=0.88, bottom=0.2, wspace=0.12
         )
         self.ax = self.figure.add_subplot(grid[0])
         self.cells_ax = self.figure.add_subplot(grid[1])
         self.cells_ax.set_axis_off()
-        self.figure.text(0.07, 0.95, _HELP, fontsize=9, color="0.3")
+        self.figure.text(0.24, 0.95, _HELP, fontsize=9, color="0.3")
 
         self.points = {
             name: self.ax.scatter([], [], s=4, alpha=0.6, color=color)
@@ -674,9 +720,16 @@ class _Explorer:
                 ("other", _OTHER), ("discarded", _DISCARDED), ("kept", _KEPT)
             )
         }
-        self.ax.set_xlabel(x)
-        self.ax.set_ylabel(y)
+        self._add_controls()
+        self.selector = PolygonSelector(
+            self.ax, self.on_polygon, useblit=True,
+            props={"color": "tab:orange", "linewidth": 1.5},
+        )
+        self.update()
+        self.message("Draw a polygon to see its cells.")
 
+    def _add_controls(self):
+        figure = self.figure
         self.buttons = {}
         labels = [
             ("exclude", "Exclude", lambda event: self.add("exclude")),
@@ -686,21 +739,50 @@ class _Explorer:
             ("priority", "", lambda event: self.toggle_priority()),
         ]
         for number, (name, label, action) in enumerate(labels):
-            left = 0.07 + number * 0.18
-            axis = self.figure.add_axes([left, 0.05, 0.16, 0.07])
-            button = Button(axis, label)
+            left = 0.24 + number * 0.15
+            button = Button(figure.add_axes([left, 0.05, 0.135, 0.065]),
+                            label)
             button.on_clicked(action)
             self.buttons[name] = button
 
-        self.selector = PolygonSelector(
-            self.ax, self.on_polygon, useblit=True,
-            props={"color": "tab:orange", "linewidth": 1.5},
+        # The columns of the axes and the channel, on the left.
+        top = 0.88
+        self.radios = {}
+        for name, title, labels, active in (
+            ("x", "x axis", self.columns, self.columns.index(self.x)),
+            ("y", "y axis", self.columns, self.columns.index(self.y)),
+            ("channel", "Channel of the cells", self.channels,
+             self.channels.index(self.channel)),
+        ):
+            size = min(0.032 * len(labels) + 0.02, 0.26)
+            axis = figure.add_axes([0.01, top - size, 0.15, size])
+            axis.set_title(title, fontsize=9, loc="left")
+            radio = RadioButtons(axis, labels, active=active)
+            for text in radio.labels:
+                text.set_fontsize(8)
+            self.radios[name] = radio
+            top -= size + 0.05
+        self.radios["x"].on_clicked(lambda label: self.set_axes(x=label))
+        self.radios["y"].on_clicked(lambda label: self.set_axes(y=label))
+        self.radios["channel"].on_clicked(self.set_channel)
+
+        # How many cells, and their levels of grey, under the cells.
+        self.n_box = TextBox(
+            figure.add_axes([0.70, 0.125, 0.04, 0.04]), "Cells shown ",
+            initial=str(self.n),
         )
-        self.update()
-        self.message("Draw a polygon to see its cells.")
+        self.n_box.label.set_fontsize(9)
+        self.n_box.on_submit(self.set_n)
+        self.levels_slider = RangeSlider(
+            figure.add_axes([0.87, 0.13, 0.11, 0.03]), "Levels of grey",
+            0.0, 1.0, valinit=self.levels,
+        )
+        self.levels_slider.label.set_fontsize(9)
+        self.levels_slider.valtext.set_visible(False)
+        self.levels_slider.on_changed(self.set_levels)
 
     # -------------------------------------------------------------------------
-    # What the buttons and the selector call
+    # What the widgets and the selector call
     # -------------------------------------------------------------------------
 
     def on_polygon(self, vertices):
@@ -729,14 +811,24 @@ class _Explorer:
             )
         count = min(self.n, total)
         rows = self.rng.choice(total, size=count, replace=False)
-        sample = self.inside.iloc[rows]
-        self.sample = sample.index
-        grid = array_img(sample, self.path, channel=self.channel, n=count)
+        self.sample = self.inside.index[rows]
+        self._draw_sample()
+
+    def _draw_sample(self):
+        sample = self.df.loc[self.sample]
+        try:
+            grid = array_img(
+                sample, self.path, channel=self.channel, n=len(sample)
+            )
+        except OSError as error:  # no image of that channel
+            return self.message(f"No images of {self.channel}:\n{error}")
         self.cells_ax.clear()
         self.cells_ax.set_axis_off()
-        self.cells_ax.imshow(grid, cmap="Greys")  # as cells_image
+        self._image = self.cells_ax.imshow(grid, cmap="Greys")
+        self._apply_levels()
         self.cells_ax.set_title(
-            f"{count} of {total} cells inside the polygon ({self.channel})",
+            f"{len(sample)} of {len(self.inside)} cells inside the polygon "
+            f"({self.channel})",
             fontsize=10,
         )
         self.figure.canvas.draw_idle()
@@ -749,11 +841,63 @@ class _Explorer:
             x=self.x, y=self.y, vertices=self.vertices, kind=kind
         )
         self.filters = self.filters.add(polygon)
-        self.selector.clear()
-        self.vertices = None
-        self.inside = None
+        self._forget_polygon()
         self.update()
         self.message(f"{kind.capitalize()} filter added.")
+
+    def set_axes(self, x=None, y=None):
+        """Plot another pair of columns."""
+        x = self.x if x is None else x
+        y = self.y if y is None else y
+        if (x, y) == (self.x, self.y):
+            return
+        if x == y:
+            return self._refuse_axes(f"x and y are both {x!r}.")
+        try:
+            _check_columns(self.df, [x, y])
+        except FilterError as error:
+            return self._refuse_axes(str(error))
+        self.x, self.y = x, y
+        self._forget_polygon()
+        self.update()
+        self.message("Draw a polygon to see its cells.")
+
+    def _refuse_axes(self, reason):
+        """Select again the columns plotted, and say why."""
+        for name, column in (("x", self.x), ("y", self.y)):
+            radio = self.radios[name]
+            if radio.value_selected != column:
+                radio.set_active(self.columns.index(column))
+        self.message(reason)
+
+    def set_channel(self, channel):
+        """Show the same cells in another channel."""
+        self.channel = channel
+        if self.sample is not None:
+            self._draw_sample()
+
+    def set_n(self, text):
+        """Change how many cells are shown, and show a new sample."""
+        try:
+            n = int(text)
+        except ValueError:
+            n = 0
+        if n < 1:
+            self.n_box.set_val(str(self.n))
+            return self.message(f"{text!r} is not a number of cells.")
+        self.n = n
+        if self.inside is not None:
+            self.show_cells()
+
+    def set_levels(self, levels):
+        """Set the levels of grey of the cells.
+
+        ``levels`` are two fractions of the pixels: those below the first
+        are drawn white, those above the second black.
+        """
+        self.levels = tuple(levels)
+        self._apply_levels()
+        self.figure.canvas.draw_idle()
 
     def toggle_hide(self):
         """Hide or show the discarded cells, rescaling the axes."""
@@ -770,13 +914,29 @@ class _Explorer:
     # Drawing
     # -------------------------------------------------------------------------
 
+    def _forget_polygon(self):
+        self.selector.clear()
+        self.vertices = None
+        self.inside = None
+        self.sample = None
+
+    def _apply_levels(self):
+        if self._image is None:
+            return
+        values = self._image.get_array().compressed()
+        low, high = np.quantile(values, self.levels)
+        if high <= low:
+            high = low + 1
+        self._image.set_clim(low, high)
+
     def message(self, text):
         """Write a message where the cells are shown."""
         self.cells_ax.clear()
         self.cells_ax.set_axis_off()
+        self._image = None
         self.cells_ax.text(
             0.5, 0.5, text, ha="center", va="center", color="0.3",
-            transform=self.cells_ax.transAxes,
+            wrap=True, transform=self.cells_ax.transAxes,
         )
         self.figure.canvas.draw_idle()
 
@@ -822,10 +982,15 @@ class _Explorer:
 
         shown = self.df.loc[keep] if self.hide else self.df
         self._rescale(shown)
+        legend = self.ax.get_legend()
+        if legend is not None:
+            legend.remove()
         handles = [p for n, p in self.points.items() if groups[n].any()]
         if handles:
             self.ax.legend(handles=handles[::-1], loc="best", markerscale=3,
                            framealpha=0.9, fontsize=9)
+        self.ax.set_xlabel(self.x)
+        self.ax.set_ylabel(self.y)
         self.ax.set_title(
             f"{keep.sum()} of {len(keep)} cells kept", fontsize=10
         )

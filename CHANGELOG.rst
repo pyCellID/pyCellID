@@ -28,6 +28,11 @@ Unreleased
   cells and change the priority. It waits until the window is closed and
   returns the filters. No new dependency; in Jupyter it needs
   ``%matplotlib tk`` (or ``qt``).
+- Controls in the window of ``explore``: the columns of the axes (``x``,
+  ``y`` and the measurements of shape, or the ones given with ``columns=``),
+  how many cells are shown, the channel of the images and their levels of
+  grey (brightness and contrast). Filters on several pairs of columns can
+  be drawn before closing the window.
 
 
 Version 0.3.0

@@ -830,3 +830,164 @@ def test_hide_when_every_cell_is_discarded(window):
     limits = window.ax.get_xlim()
     press(window, "hide")
     assert window.ax.get_xlim() == limits
+
+
+# =============================================================================
+# The controls of the window
+# =============================================================================
+
+
+def test_default_columns_are_x_y_and_the_shape_ones(window):
+    assert window.columns == [
+        "a_tot", "fft_stat", "num_pix", "perim", "maj_axis", "min_axis"
+    ]
+    assert [t.get_text() for t in window.radios["x"].labels] == window.columns
+    assert window.radios["x"].value_selected == "a_tot"
+    assert window.radios["y"].value_selected == "fft_stat"
+
+
+def test_columns_of_ones_own(cells):
+    cells = CellData(path=cells._path, df=cells.get_dataframe())
+    cells["roughness"] = cells.perim / cells.maj_axis
+    window = _Explorer(cells, "a_tot", "roughness", columns=["perim"])
+    try:
+        assert window.columns == ["a_tot", "roughness", "perim"]
+    finally:
+        plt.close(window.figure)
+
+
+def test_columns_are_checked(cells):
+    with pytest.raises(FilterError, match="'area' not in the table"):
+        _Explorer(cells, "a_tot", "fft_stat", columns=["area"])
+    table = cells.get_dataframe()
+    table["name"] = "cell"
+    with pytest.raises(FilterError, match="'name' is not numeric"):
+        _Explorer(table, "a_tot", "fft_stat", columns=["name"])
+    plt.close("all")
+
+
+@pytest.mark.parametrize("n", [0, -3, 2.5, True, "16"])
+def test_n_is_checked(cells, n):
+    with pytest.raises(FilterError, match="n must be a positive integer"):
+        _Explorer(cells, "a_tot", "fft_stat", n=n)
+    plt.close("all")
+
+
+def test_choosing_other_columns(window):
+    draw(window, box(window))
+    press(window, "exclude")
+    draw(window, box(window, x=(0.5, 0.9)))   # left open: forgotten
+    window.radios["x"].set_active(window.columns.index("perim"))
+    assert (window.x, window.y) == ("perim", "fft_stat")
+    assert window.ax.get_xlabel() == "perim"
+    assert window.vertices is None and window.inside is None
+    # The filter on a_tot and fft_stat is now on other columns: grey.
+    assert window._patches == []
+    assert len(window.points["discarded"].get_offsets()) == 0
+    assert len(window.points["other"].get_offsets()) == (~window.keep).sum()
+
+    window.radios["x"].set_active(window.columns.index("a_tot"))
+    assert len(window._patches) == 1
+
+
+def test_filters_on_two_pairs_in_one_window(window, cells):
+    draw(window, box(window, x=(0.0, 0.1)))
+    press(window, "exclude")
+    window.radios["y"].set_active(window.columns.index("perim"))
+    draw(window, box(window, y=(0.9, 1.0), x=(0.0, 1.0)))
+    press(window, "exclude")
+    pairs = [(p.x, p.y) for p in window.filters]
+    assert pairs == [("a_tot", "fft_stat"), ("a_tot", "perim")]
+    assert window.keep.sum() == window.filters.apply(cells).sum()
+
+
+def test_x_and_y_must_differ(window):
+    window.radios["x"].set_active(window.columns.index("fft_stat"))
+    assert (window.x, window.y) == ("a_tot", "fft_stat")
+    assert window.radios["x"].value_selected == "a_tot"
+    assert "x and y are both 'fft_stat'" in message(window)
+
+
+def test_a_column_with_missing_values_is_not_plotted(cells):
+    table = cells.get_dataframe()
+    table.loc[table.index[0], "perim"] = np.nan
+    window = _Explorer(table, "a_tot", "fft_stat")
+    try:
+        window.radios["y"].set_active(window.columns.index("perim"))
+        assert window.y == "fft_stat"
+        assert window.radios["y"].value_selected == "fft_stat"
+        assert "missing values in 'perim'" in message(window)
+    finally:
+        plt.close(window.figure)
+
+
+def test_channels_come_from_the_table(window):
+    assert window.channels == ["BF", "CFP", "RFP", "TFP", "YFP"]
+    assert window.radios["channel"].value_selected == "BF"
+
+
+def test_another_channel_shows_the_same_cells(window):
+    draw(window, box(window))
+    sample = list(window.sample)
+    window.radios["channel"].set_active(window.channels.index("YFP"))
+    assert window.channel == "YFP"
+    assert list(window.sample) == sample
+    assert window.cells_ax.get_title().endswith("(YFP)")
+
+
+def test_a_channel_without_images(cells):
+    window = _Explorer(cells, "a_tot", "fft_stat", channel="GFP", seed=1)
+    try:
+        window.figure.canvas.draw()
+        assert window.channels[-1] == "GFP"
+        draw(window, box(window))
+        assert message(window).startswith("No images of GFP")
+    finally:
+        plt.close(window.figure)
+
+
+def test_cells_shown(window):
+    draw(window, box(window))
+    window.n_box.set_val("4")
+    assert window.n == 4
+    assert len(window.sample) == 4
+    assert window.cells_ax.get_title().startswith("4 of ")
+
+
+def test_cells_shown_before_drawing(window):
+    window.n_box.set_val("9")
+    assert window.n == 9
+    assert window.sample is None
+
+
+@pytest.mark.parametrize("text", ["many", "0", "-2"])
+def test_cells_shown_must_be_a_number(window, text):
+    window.n_box.set_val(text)
+    assert window.n == 16
+    assert window.n_box.text == "16"
+    assert f"{text!r} is not a number of cells" in message(window)
+
+
+def test_levels_of_grey(window):
+    draw(window, box(window))
+    values = window._image.get_array().compressed()
+    assert window._image.get_clim() == (values.min(), values.max())
+    window.levels_slider.set_val((0.1, 0.9))
+    low, high = np.quantile(values, [0.1, 0.9])
+    assert window._image.get_clim() == pytest.approx((low, high))
+    press(window, "other")   # a new sample keeps the levels
+    values = window._image.get_array().compressed()
+    low, high = np.quantile(values, [0.1, 0.9])
+    assert window._image.get_clim() == pytest.approx((low, high))
+
+
+def test_levels_before_drawing(window):
+    window.levels_slider.set_val((0.2, 0.8))
+    assert window.levels == (0.2, 0.8)
+
+
+def test_levels_of_a_flat_image(window):
+    draw(window, box(window))
+    window._image.set_data(np.ones((10, 10)))
+    window.set_levels((0.5, 0.5))
+    assert window._image.get_clim() == (1.0, 2.0)

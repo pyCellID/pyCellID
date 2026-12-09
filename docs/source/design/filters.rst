@@ -208,8 +208,10 @@ Part 2: a window to explore the data (``explore``)
 
     from pycellid.filters import explore
 
-    filters = explore(data, x="a_tot", y="fft_stat")                 # opens a window
-    filters = explore(data, x="a_tot", y="perim", filters=filters)   # another pair
+    filters = explore(data, x="a_tot", y="fft_stat")      # opens a window
+    filters = explore(data, x="el_perim", y="perim",      # later, with
+                      filters=filters,                    # one's own columns
+                      columns=["el_perim", "perim", "a_tot"])
     filters.save("filters.json")
 
 ``explore`` opens one matplotlib window and returns a ``Filters`` when it is
@@ -217,7 +219,7 @@ closed: the filters given plus those drawn, with their priority (a choice in
 the window). It only creates ``PolygonFilter`` objects; selecting, saving and
 drawing are part 1.
 
-* **The plot.** On the left, the cells on the plot of the two columns,
+* **The plot.** In the middle, the cells on the plot of the two columns,
   coloured as kept or discarded by the filters given and by those drawn in
   the window. A button hides the discarded cells and rescales the axes to the
   cells that remain: extreme values often hide the shape of the
@@ -225,8 +227,27 @@ drawing are part 1.
 * **The cells.** Drawing a polygon shows, on the right, a grid of up to 16
   cells taken at random from inside it, cropped from the annotated images
   (``images.array_img``), so the contour found by Cell-ID can be seen. A
-  button takes another sample. ``channel=`` chooses the image (``"BF"`` by
-  default).
+  button takes another sample.
+* **The controls**, in the order the maintainer asked for them, all from
+  matplotlib's widgets:
+
+  1. *The columns of the axes*: two groups of radio buttons on the left, one
+     for ``x`` and one for ``y``. matplotlib has no drop-down list, and a
+     table has more than a hundred columns, so the window offers a few:
+     ``x``, ``y`` and the measurements of shape in the table (``a_tot``,
+     ``num_pix``, ``fft_stat``, ``perim``, ``maj_axis``, ``min_axis``), or
+     the ones given with ``columns=``, where one's own measurements go.
+     Changing the pair forgets the polygon being drawn; the filters on the
+     other pair stay, and the cells they discard are drawn in grey.
+  2. *How many cells*: a text box under the cells (``n=16`` by default). In
+     a large experiment, more cells and *Other cells* help to judge whether
+     most of a group is to be discarded.
+  3. *The channel*: radio buttons with ``BF`` and the channels with a
+     ``f_tot_*`` column; changing it shows the same cells.
+  4. *Brightness and contrast*: one range slider, *Levels of grey*: the
+     fractions of the pixels drawn white and black. Moving both ends is
+     brightness, bringing them closer is contrast. The contour of Cell-ID
+     is the brightest value, so it stays visible.
 * **Adding a filter.** Two buttons, *Exclude* and *Include*, turn the polygon
   into a filter and update the colours. Filters add up: one condition after
   another, on as many pairs of columns as needed. The cells discarded by
@@ -241,8 +262,8 @@ drawing are part 1.
 Users work in scripts, IPython, Spyder and Jupyter, so the window must open
 in all of them without a browser:
 
-* **matplotlib only**, with its widgets (``PolygonSelector``, ``Button``): no
-  new dependency.
+* **matplotlib only**, with its widgets (``PolygonSelector``, ``Button``,
+  ``RadioButtons``, ``TextBox``, ``RangeSlider``): no new dependency.
 * From a script, IPython or Spyder, the window opens with the usual backend
   (Tk comes with Python; on some Linux systems the package ``python3-tk``
   must be installed).
@@ -294,3 +315,5 @@ One pull request each, with its tests:
 3. ``Filters.plot`` and a tutorial that cleans the table of the
    segmentation example (``notes/filters.ipynb``). *Done.*
 4. ``explore``. *Done.*
+5. The controls of the window: columns, number of cells, channel and levels
+   of grey. *Done.*

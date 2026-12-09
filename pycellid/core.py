@@ -113,7 +113,7 @@ class CellData(object):
 
         x != a <=> x.__ne(a) => bool.
         """
-        return not self == other
+        return self._df != other
 
     def __lt__(self, other):
         """
@@ -163,22 +163,36 @@ class CellData(object):
         """
         return self._df.__rshift__(other)
 
-    def __getitem__(self, slices):
+    def __getitem__(self, key):
         """
-        Return the item of the object at index ``k``.
+        Select rows or columns, as ``DataFrame.__getitem__`` does.
+
+        A table comes back as a ``CellData``, with the same path to the
+        images: ``data[keep]`` or ``data[["a_tot", "fft_stat"]]``. Anything
+        else comes back as pandas gives it: ``data["a_tot"]`` is a
+        ``Series``.
 
         x[k] <=> x.__getitem__(k).
         """
-        sliced = self._df.__getitem__(slices)
-        return CellData(path=self._path, df=sliced)
+        selected = self._df[key]
+        if isinstance(selected, pd.DataFrame):
+            return CellData(path=self._path, df=selected)
+        return selected
 
     def __getattr__(self, a):
         """
         Call when the default attribute access fails (``AttributeError``).
 
+        Public names are looked up in the ``DataFrame``: ``data.a_tot``,
+        ``data.head()``. Private names are not, so that copying or pickling
+        a ``CellData``, which looks them up before ``_df`` exists, does not
+        recurse.
+
         getattr(x, y) <==> x.__getattr__(y) <==> getattr(x, y).
         """
-        return self._df.__getattr__(a)
+        if a.startswith("_"):
+            raise AttributeError(a)
+        return getattr(self._df, a)
 
     def __setitem__(self, idx, values):
         """Call to implement assignment to ``self[key]``."""

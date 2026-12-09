@@ -2,6 +2,20 @@ PyCellID Changelog
 ===================
 
 
+Unreleased
+----------
+
+- ``CellData`` indexing returns a ``CellData`` only for tables:
+  ``data[keep]`` and ``data[["a_tot", "perim"]]`` keep the path to the
+  images, while a single column, ``data["a_tot"]``, is a pandas ``Series``,
+  as ``data.a_tot`` already was. Before, a column was a ``CellData`` that
+  could not be used in arithmetic or plots.
+- ``data != value`` returns the element-wise comparison, like the other
+  comparisons; it raised ``ValueError``.
+- A ``CellData`` can be copied and pickled; it recursed without end.
+- README: the *issues* badge links to the issues of the project.
+
+
 Version 0.4.0
 -------------
 

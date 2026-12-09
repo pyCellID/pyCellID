@@ -1,4 +1,6 @@
+import copy
 import os
+import pickle
 import random
 import re
 
@@ -184,7 +186,48 @@ def test_celldata_slicing():
     df = CellData.from_csv(file_path)
     cols = list(df.columns)
     df_test = df[random.choice(cols)]
-    assert isinstance(df_test, CellData)
+    assert isinstance(df_test, pd.Series)
+
+
+@pt.fixture
+def small(tmp_path):
+    table = pd.DataFrame({"a_tot": [100.0, 400.0, 900.0], "perim": [3, 4, 5]})
+    return CellData(path=str(tmp_path), df=table)
+
+
+def test_celldata_column_is_a_series(small):
+    column = small["a_tot"]
+    assert isinstance(column, pd.Series)
+    assert (column * 2).tolist() == [200.0, 800.0, 1800.0]
+    pd.testing.assert_series_equal(column, small.a_tot)
+
+
+def test_celldata_tables_keep_the_path(small):
+    for selected in (small[["a_tot", "perim"]], small[small.a_tot > 200],
+                     small[small["a_tot"] > 200]):
+        assert isinstance(selected, CellData)
+        assert selected._path == small._path
+    assert len(small[small["a_tot"] > 200]) == 2
+
+
+def test_celldata_not_equal(small):
+    expected = pd.DataFrame({"a_tot": [True, False, True],
+                             "perim": [True, True, True]})
+    pd.testing.assert_frame_equal(small != 400.0, expected)
+
+
+def test_celldata_copy_and_pickle(small):
+    for again in (copy.copy(small), copy.deepcopy(small),
+                  pickle.loads(pickle.dumps(small))):
+        pd.testing.assert_frame_equal(again.get_dataframe(),
+                                      small.get_dataframe())
+        assert again._path == small._path
+
+
+def test_celldata_private_names_are_not_looked_up_in_the_table(small):
+    with pt.raises(AttributeError):
+        small._not_an_attribute
+    assert small.head(1).a_tot.tolist() == [100.0]
 
 
 def test_cellsploter_cells_image():

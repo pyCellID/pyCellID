@@ -2,6 +2,20 @@ PyCellID Changelog
 ===================
 
 
+Unreleased
+----------
+
+- Design document for filtering cells with polygons
+  (``docs/source/design/filters.rst``).
+- ``pycellid.filters``: ``PolygonFilter``, a polygon on the plot of two
+  columns that keeps or discards the cells inside it, and ``Filters``, a set
+  of them with the priority that composes them (the two modes of rcell2).
+  ``Filters.apply`` returns a boolean ``Series`` and leaves the table
+  unchanged; ``save`` and ``load`` write and read the polygons and the
+  priority in a small JSON file. Missing values in the columns of a polygon
+  are an error: the user decides what to do with them.
+
+
 Version 0.3.0
 -------------
 

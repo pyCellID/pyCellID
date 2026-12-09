@@ -1,0 +1,467 @@
+# !/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+# This file is part of the
+#   PyCellID Project (
+#     https://github.com/pyCellID,
+#     https://github.com/darksideoftheshmoo
+# ).
+# Copyright (c) 2021. Clemente, Jose
+# License: MIT
+#   Full Text: https://github.com/pyCellID/pyCellID/blob/main/LICENSE
+
+"""Tests of pycellid.filters: polygons that keep or discard cells."""
+
+import json
+
+import attr
+
+import numpy as np
+
+import pandas as pd
+
+from pycellid.core import CellData
+from pycellid.filters import (
+    FORMAT,
+    FilterError,
+    Filters,
+    PolygonFilter,
+)
+
+import pytest
+
+# =============================================================================
+# DATA
+# =============================================================================
+
+#: A square from (0, 0) to (10, 10) and another from (20, 0) to (30, 10).
+LEFT = [(0, 0), (10, 0), (10, 10), (0, 10)]
+RIGHT = [(20, 0), (30, 0), (30, 10), (20, 10)]
+#: A square that covers both, from (-5, -5) to (35, 15).
+BIG = [(-5, -5), (35, -5), (35, 15), (-5, 15)]
+
+
+@pytest.fixture
+def table():
+    """Four cells: one in LEFT, one in RIGHT, one in neither, one far."""
+    return pd.DataFrame(
+        {
+            "a_tot": [5.0, 25.0, 15.0, 100.0],
+            "fft_stat": [5.0, 5.0, 5.0, 100.0],
+            "perim": [1.0, 2.0, 3.0, 4.0],
+        },
+        index=[10, 11, 12, 13],
+    )
+
+
+def polygon(vertices, kind="exclude", x="a_tot", y="fft_stat"):
+    return PolygonFilter(x=x, y=y, vertices=vertices, kind=kind)
+
+
+# =============================================================================
+# PolygonFilter
+# =============================================================================
+
+
+def test_polygon_converts_vertices_to_tuples_of_floats():
+    p = polygon([[0, 0], [1, 0], [1, 1]])
+    assert p.vertices == ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0))
+    assert all(isinstance(v, float) for vertex in p.vertices for v in vertex)
+
+
+def test_polygon_default_kind_is_exclude():
+    assert PolygonFilter(x="a", y="b", vertices=LEFT).kind == "exclude"
+
+
+def test_polygon_accepts_numpy_numbers():
+    p = polygon(np.array(LEFT, dtype=np.int64))
+    assert p.vertices[1] == (10.0, 0.0)
+
+
+def test_polygon_is_immutable_and_comparable():
+    p = polygon(LEFT)
+    with pytest.raises(attr.exceptions.FrozenInstanceError):
+        p.kind = "include"
+    assert p == polygon(LEFT)
+    assert p != polygon(LEFT, kind="include")
+    assert hash(p) == hash(polygon(LEFT))
+
+
+@pytest.mark.parametrize(
+    "vertices, message",
+    [
+        ([(0, 0), (1, 1)], "at least three vertices"),
+        ([], "at least three vertices"),
+        ([(0, 0), (1, 0), (1, float("nan"))], "finite"),
+        ([(0, 0), (1, 0), (float("inf"), 1)], "finite"),
+        ([(0, 0), (1, 0), (1, 1, 1)], "pairs of numbers"),
+        ([(0, 0), (1, 0), ("1", 1)], "pairs of numbers"),
+        ([(0, 0), (1, 0), (True, 1)], "pairs of numbers"),
+        ([0, 1, 2], "pairs of numbers"),
+        (None, "pairs of numbers"),
+    ],
+)
+def test_polygon_rejects_bad_vertices(vertices, message):
+    with pytest.raises(FilterError, match=message):
+        polygon(vertices)
+
+
+def test_polygon_rejects_unknown_kind():
+    message = "kind must be 'include' or 'exclude'"
+    with pytest.raises(FilterError, match=message):
+        polygon(LEFT, kind="keep")
+
+
+def test_polygon_rejects_the_same_column_twice():
+    with pytest.raises(FilterError, match="same column: 'a_tot'"):
+        polygon(LEFT, x="a_tot", y="a_tot")
+
+
+@pytest.mark.parametrize("name", ["", None, 3])
+def test_polygon_rejects_bad_column_names(name):
+    with pytest.raises(FilterError, match="must be a column name"):
+        polygon(LEFT, x=name)
+
+
+def test_contains(table):
+    inside = polygon(LEFT).contains(table)
+    assert inside.tolist() == [True, False, False, False]
+    assert inside.index.tolist() == [10, 11, 12, 13]
+
+
+def test_contains_with_celldata(table):
+    data = CellData(path=".", df=table)
+    inside = polygon(RIGHT).contains(data)
+    assert inside.tolist() == [False, True, False, False]
+
+
+def test_contains_rejects_other_objects():
+    with pytest.raises(TypeError, match="CellData or a pandas DataFrame"):
+        polygon(LEFT).contains([[1, 2]])
+
+
+def test_to_dict():
+    assert polygon(LEFT[:3], kind="include").to_dict() == {
+        "x": "a_tot",
+        "y": "fft_stat",
+        "kind": "include",
+        "vertices": [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+    }
+
+
+# =============================================================================
+# Columns and missing values
+# =============================================================================
+
+
+def test_unknown_column_lists_the_available_ones(table):
+    filters = Filters([polygon(LEFT, x="area")])
+    with pytest.raises(FilterError) as error:
+        filters.apply(table)
+    assert "'area' not in the table" in str(error.value)
+    assert "available: a_tot, fft_stat, perim" in str(error.value)
+
+
+def test_non_numeric_column(table):
+    table["channel"] = "yfp"
+    with pytest.raises(FilterError, match="'channel' is not numeric"):
+        Filters([polygon(LEFT, x="channel")]).apply(table)
+
+
+def test_missing_values_are_an_error(table):
+    table.loc[11, "fft_stat"] = np.nan
+    table.loc[12, "fft_stat"] = np.nan
+    with pytest.raises(FilterError) as error:
+        Filters([polygon(LEFT)]).apply(table)
+    message = str(error.value)
+    assert message.startswith("2 cell(s) have missing values in 'fft_stat'")
+    assert "data.dropna(subset=['fft_stat'])" in message
+
+
+def test_missing_values_in_other_columns_do_not_matter(table):
+    table.loc[11, "perim"] = np.nan
+    keep = Filters([polygon(LEFT)]).apply(table)
+    assert keep.tolist() == [False, True, True, True]
+
+
+def test_missing_values_after_dropna(table):
+    table.loc[11, "fft_stat"] = np.nan
+    clean = table.dropna(subset=["fft_stat"])
+    keep = Filters([polygon(LEFT)]).apply(clean)
+    assert keep.index.tolist() == [10, 12, 13]
+    assert keep.tolist() == [False, True, True]
+
+
+# =============================================================================
+# Filters
+# =============================================================================
+
+
+def test_filters_defaults():
+    filters = Filters()
+    assert filters.polygons == ()
+    assert filters.priority == "exclude"
+    assert len(filters) == 0
+
+
+def test_filters_rejects_other_objects():
+    with pytest.raises(FilterError, match="PolygonFilter objects, not dict"):
+        Filters([{"x": "a_tot"}])
+
+
+def test_filters_rejects_unknown_priority():
+    with pytest.raises(FilterError, match="priority must be"):
+        Filters([polygon(LEFT)], priority="all")
+
+
+def test_filters_is_immutable_and_add_returns_a_new_one():
+    first = Filters([polygon(LEFT)], priority="include")
+    second = first.add(polygon(RIGHT))
+    assert len(first) == 1
+    assert len(second) == 2
+    assert second.priority == "include"
+    assert list(second) == [polygon(LEFT), polygon(RIGHT)]
+    with pytest.raises(attr.exceptions.FrozenInstanceError):
+        first.priority = "exclude"
+
+
+def test_no_polygons_keeps_everything(table):
+    for priority in ("exclude", "include"):
+        keep = Filters(priority=priority).apply(table)
+        assert keep.all()
+        assert keep.index.tolist() == table.index.tolist()
+
+
+def test_apply_returns_a_series_for_selecting(table):
+    keep = Filters([polygon(LEFT)]).apply(table)
+    assert isinstance(keep, pd.Series)
+    assert keep.dtype == bool
+    assert table[keep]["a_tot"].tolist() == [25.0, 15.0, 100.0]
+
+
+def test_apply_does_not_modify_the_table(table):
+    before = table.copy()
+    Filters([polygon(LEFT), polygon(RIGHT, kind="include")]).apply(table)
+    pd.testing.assert_frame_equal(table, before)
+
+
+def test_apply_with_celldata(table):
+    data = CellData(path=".", df=table)
+    keep = Filters([polygon(LEFT)]).apply(data)
+    assert len(data[keep]) == 3
+
+
+# The cells of ``table``: in LEFT, in RIGHT, in neither (inside BIG), far.
+RULES = [
+    # Only exclude polygons: the priority does not matter, and the cells
+    # inside them are discarded (rcell2 keeps them all with "any").
+    ([("exclude", LEFT)], "exclude", [False, True, True, True]),
+    ([("exclude", LEFT)], "include", [False, True, True, True]),
+    ([("exclude", LEFT), ("exclude", RIGHT)], "exclude",
+     [False, False, True, True]),
+    ([("exclude", LEFT), ("exclude", RIGHT)], "include",
+     [False, False, True, True]),
+    # Only include polygons: with "exclude" only the cells inside them are
+    # kept; with "include" they only rescue, so everything is kept.
+    ([("include", LEFT)], "exclude", [True, False, False, False]),
+    ([("include", LEFT), ("include", RIGHT)], "exclude",
+     [True, True, False, False]),
+    ([("include", LEFT)], "include", [True, True, True, True]),
+    # Both: an include polygon inside an exclude polygon.
+    ([("exclude", BIG), ("include", LEFT)], "exclude",
+     [False, False, False, False]),
+    ([("exclude", BIG), ("include", LEFT)], "include",
+     [True, False, False, True]),
+    # Both: an exclude polygon inside an include polygon.
+    ([("include", BIG), ("exclude", LEFT)], "exclude",
+     [False, True, True, False]),
+    ([("include", BIG), ("exclude", LEFT)], "include",
+     [True, True, True, True]),
+]
+
+
+@pytest.mark.parametrize("polygons, priority, expected", RULES)
+def test_priority_rules(table, polygons, priority, expected):
+    filters = Filters(
+        [polygon(vertices, kind=kind) for kind, vertices in polygons],
+        priority=priority,
+    )
+    assert filters.apply(table).tolist() == expected
+
+
+def test_polygons_on_different_columns(table):
+    filters = Filters(
+        [
+            polygon(LEFT, kind="exclude"),
+            polygon([(1.5, 0), (2.5, 0), (2.5, 1000), (1.5, 1000)],
+                    x="perim", y="fft_stat"),
+        ]
+    )
+    assert filters.apply(table).tolist() == [False, False, True, True]
+
+
+def test_the_order_of_the_polygons_does_not_matter(table):
+    polygons = [polygon(BIG), polygon(LEFT, kind="include"), polygon(RIGHT)]
+    for priority in ("exclude", "include"):
+        forward = Filters(polygons, priority=priority).apply(table)
+        backward = Filters(polygons[::-1], priority=priority).apply(table)
+        pd.testing.assert_series_equal(forward, backward)
+
+
+# =============================================================================
+# Files
+# =============================================================================
+
+FILE_TEXT = """\
+{
+  "pycellid_filters": 1,
+  "priority": "include",
+  "filters": [
+    {
+      "x": "a_tot",
+      "y": "fft_stat",
+      "kind": "exclude",
+      "vertices": [
+        [-5.0, -5.0],
+        [35.0, -5.0],
+        [35.0, 15.0],
+        [-5.0, 15.0]
+      ]
+    },
+    {
+      "x": "a_tot",
+      "y": "fft_stat",
+      "kind": "include",
+      "vertices": [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 10.0]
+      ]
+    }
+  ]
+}
+"""
+
+
+@pytest.fixture
+def filters():
+    return Filters(
+        [polygon(BIG), polygon(LEFT, kind="include")], priority="include"
+    )
+
+
+def test_save_writes_a_readable_file(tmp_path, filters):
+    path = tmp_path / "filters.json"
+    filters.save(path)
+    assert path.read_text(encoding="utf-8") == FILE_TEXT
+
+
+def test_save_and_load_keep_the_polygons_and_the_priority(tmp_path, filters):
+    path = tmp_path / "filters.json"
+    filters.save(str(path))
+    assert Filters.load(str(path)) == filters
+    assert Filters.load(path).priority == "include"
+
+
+def test_save_keeps_small_and_large_numbers(tmp_path):
+    original = Filters([polygon([(1e-7, 0), (2.5e6, 0), (1, 0.333)])])
+    original.save(tmp_path / "f.json")
+    assert Filters.load(tmp_path / "f.json") == original
+
+
+def test_save_and_load_no_polygons(tmp_path):
+    Filters().save(tmp_path / "f.json")
+    assert Filters.load(tmp_path / "f.json") == Filters()
+
+
+def test_load_gives_the_same_selection(tmp_path, filters, table):
+    filters.save(tmp_path / "f.json")
+    loaded = Filters.load(tmp_path / "f.json")
+    pd.testing.assert_series_equal(loaded.apply(table), filters.apply(table))
+
+
+def write(tmp_path, content):
+    path = tmp_path / "f.json"
+    text = content if isinstance(content, str) else json.dumps(content)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def good_content():
+    return {
+        "pycellid_filters": FORMAT,
+        "priority": "exclude",
+        "filters": [polygon(LEFT).to_dict()],
+    }
+
+
+def test_load_good_content(tmp_path):
+    assert Filters.load(write(tmp_path, good_content())) == Filters(
+        [polygon(LEFT)]
+    )
+
+
+def test_load_not_json(tmp_path):
+    with pytest.raises(FilterError, match="f.json: not a JSON file"):
+        Filters.load(write(tmp_path, "max_pixels_per_cell 2000\n"))
+
+
+def test_load_other_json(tmp_path):
+    with pytest.raises(FilterError, match="not a filters file of pyCellID"):
+        Filters.load(write(tmp_path, {"name": "something"}))
+    with pytest.raises(FilterError, match="not a filters file of pyCellID"):
+        Filters.load(write(tmp_path, [1, 2, 3]))
+
+
+@pytest.mark.parametrize("version", [2, "1", True, None])
+def test_load_unknown_version(tmp_path, version):
+    content = good_content()
+    content["pycellid_filters"] = version
+    with pytest.raises(FilterError, match="unknown version of the format"):
+        Filters.load(write(tmp_path, content))
+
+
+def test_load_missing_and_unknown_fields(tmp_path):
+    content = good_content()
+    del content["priority"]
+    with pytest.raises(FilterError, match="file: missing 'priority'"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    content["mode"] = "all"
+    with pytest.raises(FilterError, match="file: unknown 'mode'"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    del content["filters"][0]["kind"]
+    with pytest.raises(FilterError, match="filter 1: missing 'kind'"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    content["filters"][0]["xvar"] = "a_tot"
+    with pytest.raises(FilterError, match="filter 1: unknown 'xvar'"):
+        Filters.load(write(tmp_path, content))
+
+
+def test_load_invalid_values(tmp_path):
+    content = good_content()
+    content["priority"] = "any"
+    with pytest.raises(FilterError, match="priority must be"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    content["filters"].append(polygon(RIGHT).to_dict())
+    content["filters"][1]["vertices"] = [[0, 0], [1, 1]]
+    with pytest.raises(FilterError, match="filter 2: a polygon needs at"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    content["filters"] = {"x": "a_tot"}
+    with pytest.raises(FilterError, match="'filters' must be a list"):
+        Filters.load(write(tmp_path, content))
+
+    content = good_content()
+    content["filters"] = ["a_tot"]
+    with pytest.raises(FilterError, match="filter 1 is not an object"):
+        Filters.load(write(tmp_path, content))

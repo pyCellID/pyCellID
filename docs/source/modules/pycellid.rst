@@ -19,6 +19,13 @@ pycellid.experiment module
    :members: Experiment, Problem, segment, compile_pattern, find_images
    :show-inheritance:
 
+pycellid.filters module
+-----------------------
+
+.. automodule:: pycellid.filters
+   :members: PolygonFilter, Filters, FilterError, KINDS, PRIORITIES
+   :show-inheritance:
+
 pycellid.core module
 --------------------
 

@@ -18,17 +18,22 @@ from pathlib import Path
 import attr
 
 import matplotlib.pyplot as plt
+from matplotlib.backend_bases import MouseEvent
 
 import numpy as np
 
 import pandas as pd
 
+from pycellid import filters as filters_module
 from pycellid.core import CellData
 from pycellid.filters import (
     FORMAT,
     FilterError,
     Filters,
     PolygonFilter,
+    _Explorer,
+    _opens_a_window,
+    explore,
 )
 
 import pytest
@@ -555,11 +560,6 @@ def test_plot_checks_the_columns(table):
 # =============================================================================
 # The window
 # =============================================================================
-
-from matplotlib.backend_bases import MouseEvent  # noqa: E402
-
-from pycellid import filters as filters_module  # noqa: E402
-from pycellid.filters import _Explorer, _opens_a_window, explore  # noqa: E402
 
 SAMPLES = Path(__file__).parent.parent / "samples_cellid"
 

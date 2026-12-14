@@ -589,8 +589,9 @@ _DEFAULT = Parameters()
 # THE PROGRAM
 # =============================================================================
 
-#: The version of Cell-ID that pyCellID is written for.
-REQUIRED_VERSION = "1.5.0"
+#: The versions of Cell-ID that pyCellID is written for: any 1.5.x, since the
+#: patch releases of Cell-ID do not change its results.
+REQUIRED_SERIES = "1.5"
 
 _VERSION = re.compile(r"Cell_ID Version ([0-9]+(?:\.[0-9]+)+)")
 
@@ -636,10 +637,10 @@ def find_program(cellid=None):
     if not candidate.is_file():
         raise CellIDError(f"no program at {candidate} (from {source})")
     version = program_version(candidate)
-    if version != REQUIRED_VERSION:
+    if version is None or not version.startswith(REQUIRED_SERIES + "."):
         raise CellIDError(
             f"{candidate} is Cell-ID {version}; pyCellID needs "
-            f"{REQUIRED_VERSION}"
+            f"{REQUIRED_SERIES}.x"
         )
     return candidate
 
@@ -673,10 +674,13 @@ def program_version(path):
 
 #: What the exit codes of Cell-ID mean (C06 of the behaviour catalogue).
 EXIT_CODES = {
+    2: "the parameters file is not valid",
     3: "the image lists have different lengths",
     4: "an image could not be opened",
     6: "the images have different sizes",
-    7: "a list or an output file could not be opened",
+    7: "a list, the parameters file or an output file could not be opened",
+    8: "an image list or a file name is beyond the limits of Cell-ID",
+    9: "an internal error of Cell-ID (please report it with the log)",
 }
 
 #: Environment variables passed to Cell-ID; all others are left out.

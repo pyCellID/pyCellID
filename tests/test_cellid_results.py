@@ -42,7 +42,7 @@ def real_program():
 
 needs_cellid = pytest.mark.skipif(
     real_program() is None,
-    reason="Cell-ID 1.5.0 not found (set CELLID_BIN or put 'cell' in PATH)")
+    reason="Cell-ID 1.5.x not found (set CELLID_BIN or put 'cell' in PATH)")
 
 
 def copy_samples(folder, times=(1, 2), channels=("BF", "YFP", "CFP"),

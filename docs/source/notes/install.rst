@@ -13,7 +13,7 @@ Cell-ID
 
 To segment images from Python (:func:`pycellid.segment`, see
 :doc:`segment`), pyCellID runs the program ``cell`` of
-`Cell-ID <https://cellid.readthedocs.io>`_ **1.5.0**, which is installed
+`Cell-ID <https://cellid.readthedocs.io>`_ **1.5.x** (1.5.1 recommended), which is installed
 apart: its `tutorial <https://cellid.readthedocs.io/en/latest/user/tutorial.html>`_
 explains how to build it on Linux, macOS and Windows. pyCellID looks for the
 program in the ``cellid`` argument, then in the environment variable

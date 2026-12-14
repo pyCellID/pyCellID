@@ -13,7 +13,7 @@
 """Tests of finding Cell-ID and running it on one position.
 
 Tests marked ``needs_cellid`` run the real program: it is found with
-``CELLID_BIN`` or in the ``PATH`` (the CI builds it from the ``v1.5.0`` tag
+``CELLID_BIN`` or in the ``PATH`` (the CI builds it from the ``v1.5.1`` tag
 of pyCellID/cellid); without it they are skipped. The other tests use small
 scripts that behave like Cell-ID.
 """
@@ -48,10 +48,10 @@ def real_program():
 
 needs_cellid = pytest.mark.skipif(
     real_program() is None,
-    reason="Cell-ID 1.5.0 not found (set CELLID_BIN or put 'cell' in PATH)")
+    reason="Cell-ID 1.5.x not found (set CELLID_BIN or put 'cell' in PATH)")
 
 
-def fake_program(folder, body, version="1.5.0"):
+def fake_program(folder, body, version="1.5.1"):
     """Write a script that answers -h like Cell-ID and then runs body."""
     path = folder / "fake_cell"
     path.write_text(
@@ -120,10 +120,18 @@ def test_a_missing_file_says_where_it_came_from(tmp_path, monkeypatch):
         find_program()
 
 
-def test_another_version_is_refused(tmp_path):
-    program = fake_program(tmp_path, "exit 0", version="1.4.6")
-    with pytest.raises(CellIDError, match="is Cell-ID 1.4.6; pyCellID "
-                                          "needs 1.5.0"):
+@pytest.mark.parametrize("version", ["1.5.0", "1.5.1", "1.5.12"])
+def test_any_1_5_version_is_accepted(tmp_path, version):
+    """Patch releases of Cell-ID do not change its results."""
+    program = fake_program(tmp_path, "exit 0", version=version)
+    assert find_program(program) == program.resolve()
+
+
+@pytest.mark.parametrize("version", ["1.4.6", "1.6.0", "2.0.0", "1.50.0"])
+def test_another_version_is_refused(tmp_path, version):
+    program = fake_program(tmp_path, "exit 0", version=version)
+    with pytest.raises(CellIDError, match=f"is Cell-ID {version}; pyCellID "
+                                          r"needs 1\.5\.x"):
         find_program(program)
 
 
@@ -257,9 +265,20 @@ def test_a_failure_explains_itself_in_original_names(tmp_path, small):
     assert "f02_t0002.tif" not in message
 
 
+@pytest.mark.parametrize("code, meaning", [
+    (2, "the parameters file is not valid"),
+    (8, "an image list or a file name is beyond the limits of Cell-ID"),
+    (9, "an internal error of Cell-ID"),
+])
+def test_new_exit_codes_are_explained(tmp_path, small, code, meaning):
+    program = fake_program(tmp_path, f"exit {code}")
+    with pytest.raises(CellIDError, match=rf"\(exit code {code}: {meaning}"):
+        run_position(small, 1, tmp_path / "results", cellid=program)
+
+
 def test_an_unknown_exit_code_is_reported(tmp_path, small):
-    program = fake_program(tmp_path, "exit 9")
-    with pytest.raises(CellIDError, match=r"\(exit code 9\)"):
+    program = fake_program(tmp_path, "exit 5")
+    with pytest.raises(CellIDError, match=r"\(exit code 5\)"):
         run_position(small, 1, tmp_path / "results", cellid=program)
 
 

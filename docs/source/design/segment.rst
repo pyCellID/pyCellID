@@ -165,8 +165,8 @@ The Cell-ID program
 Until it is distributed with pyCellID (Phase 3), the program ``cell`` is
 looked for, in this order: the ``cellid`` argument, the environment variable
 ``CELLID_BIN``, and the ``PATH``. pyCellID resolves its absolute path, runs
-``cell -h``, checks that it prints ``Cell_ID Version 1.5.0``, and shows the
-path and version in ``summary()``.
+``cell -h``, checks that it prints a version 1.5.x (for example
+``Cell_ID Version 1.5.1``), and shows the path and version in ``summary()``.
 
 
 Validations before running
@@ -341,5 +341,5 @@ One pull request each, with its tests:
 5. Documentation: a tutorial from images to ``CellData``
    (``notes/segment.ipynb``, executed with Cell-ID 1.5.0). *Done.*
 
-The CI builds Cell-ID from the ``v1.5.0`` tag of ``pyCellID/cellid`` (when it
+The CI builds Cell-ID from the ``v1.5.1`` tag of ``pyCellID/cellid`` (when it
 exists) to run the tests of steps 3 and 4.

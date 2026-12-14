@@ -2,6 +2,17 @@ PyCellID Changelog
 ===================
 
 
+Unreleased
+----------
+
+- pyCellID accepts any Cell-ID 1.5.x: the patch releases of Cell-ID do not
+  change its results. Before, it accepted only 1.5.0, and refused 1.5.1.
+- Failures of Cell-ID 1.5.1 are explained: exit code 2 (the parameters file
+  is not valid), 8 (an image list or a file name beyond the limits of
+  Cell-ID) and 9 (an internal error of Cell-ID). Code 7 also covers the
+  parameters file.
+- The CI builds Cell-ID 1.5.1.
+
 Version 0.5.0
 -------------
 

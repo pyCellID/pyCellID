@@ -47,11 +47,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Compilar Cell-ID 1.5.0 (para los tests que lo corren)
+      - name: Compilar Cell-ID 1.5.1 (para los tests que lo corren)
         # Sin CELLID_BIN, los tests que corren Cell-ID se saltean.
         run: |
           sudo apt-get update && sudo apt-get install -y libtiff-dev zlib1g-dev
-          git clone --depth 1 --branch v1.5.0 \
+          git clone --depth 1 --branch v1.5.1 \
             https://github.com/pyCellID/cellid.git "$RUNNER_TEMP/cellid"
           make -C "$RUNNER_TEMP/cellid" cell
           echo "CELLID_BIN=$RUNNER_TEMP/cellid/cell" >> "$GITHUB_ENV"
@@ -81,11 +81,11 @@ jobs:
       - name: Instalar pandoc (para la documentación)
         run: sudo apt-get update && sudo apt-get install -y pandoc
 
-      - name: Compilar Cell-ID 1.5.0 (para los tests que lo corren)
+      - name: Compilar Cell-ID 1.5.1 (para los tests que lo corren)
         # Sin CELLID_BIN, los tests que corren Cell-ID se saltean.
         run: |
           sudo apt-get update && sudo apt-get install -y libtiff-dev zlib1g-dev
-          git clone --depth 1 --branch v1.5.0 \
+          git clone --depth 1 --branch v1.5.1 \
             https://github.com/pyCellID/cellid.git "$RUNNER_TEMP/cellid"
           make -C "$RUNNER_TEMP/cellid" cell
           echo "CELLID_BIN=$RUNNER_TEMP/cellid/cell" >> "$GITHUB_ENV"

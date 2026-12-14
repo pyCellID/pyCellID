@@ -2,8 +2,11 @@ PyCellID Changelog
 ===================
 
 
-Unreleased
-----------
+Version 0.5.1
+-------------
+
+pyCellID works with Cell-ID 1.5.1, which fixes crashes and silent errors of
+Cell-ID 1.5.0 without changing its results. pyCellID 0.5.0 refused it.
 
 - pyCellID accepts any Cell-ID 1.5.x: the patch releases of Cell-ID do not
   change its results. Before, it accepted only 1.5.0, and refused 1.5.1.
